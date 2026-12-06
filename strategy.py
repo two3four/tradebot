@@ -53,6 +53,10 @@ def compute_signals(entry: pd.DataFrame, trend: pd.DataFrame, p: dict,
         return _breakout(entry, trend, p, entry_tf_sec, trend_tf_sec)
     if kind == "every_bar":
         return _every_bar(entry, trend, p, entry_tf_sec, trend_tf_sec)
+    if kind == "fade_candle":
+        return _fade_candle(entry, trend, p, entry_tf_sec, trend_tf_sec)
+    if kind == "inside_bar":
+        return _inside_bar(entry, trend, p, entry_tf_sec, trend_tf_sec)
     return _trend_pullback(entry, trend, p, entry_tf_sec, trend_tf_sec)
 
 
@@ -121,6 +125,27 @@ def _every_bar(entry, trend, p, entry_tf_sec, trend_tf_sec) -> pd.DataFrame:
     if p.get("trend_filter", False):   # only trade in the direction of the higher-timeframe trend
         long_, short_ = long_ & (e["trend"] == 1), short_ & (e["trend"] == -1)
     return _finish(e, long_, short_, p, p.get("entry_ema_slow", 21))
+
+
+def _fade_candle(entry, trend, p, entry_tf_sec, trend_tf_sec) -> pd.DataFrame:
+    """Fade a big candle (bot #7): when a bar's body is >= big_candle_atr x the PREVIOUS bar's ATR,
+    trade the opposite way (big red bar -> BUY, big green bar -> SELL), expecting a snap-back."""
+    e = _with_trend(entry, trend, p, entry_tf_sec, trend_tf_sec)
+    body = e["close"] - e["open"]
+    big = body.abs() >= p.get("big_candle_atr", 2.0) * e["atr"].shift()
+    return _finish(e, big & (body < 0), big & (body > 0), p, 20)
+
+
+def _inside_bar(entry, trend, p, entry_tf_sec, trend_tf_sec) -> pd.DataFrame:
+    """Inside-bar break (bot #8): the previous bar sat inside the bar before it; BUY when this bar
+    closes above that mother bar's high, SELL when it closes below its low."""
+    e = _with_trend(entry, trend, p, entry_tf_sec, trend_tf_sec)
+    inside = (e["high"].shift() <= e["high"].shift(2)) & (e["low"].shift() >= e["low"].shift(2))
+    long_ = inside & (e["close"] > e["high"].shift(2))
+    short_ = inside & (e["close"] < e["low"].shift(2))
+    if p.get("trend_filter", False):
+        long_, short_ = long_ & (e["trend"] >= 0), short_ & (e["trend"] <= 0)
+    return _finish(e, long_, short_, p, 20)
 
 
 def _trend_pullback(entry: pd.DataFrame, trend: pd.DataFrame, p: dict,

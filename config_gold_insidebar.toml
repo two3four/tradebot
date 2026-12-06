@@ -1,0 +1,67 @@
+# BOT #8 - GOLD INSIDE-BAR BREAK (M5, all hours) - DEMO ONLY, 0.01 lot.
+# Previous 5-min bar sits inside the one before it; trade the close that breaks the mother bar's high/low.
+# Stop 2x ATR, far target (20R), stop to breakeven at +1R then trail 2.5x ATR behind price.
+# Research: +$7.32/day over 8 months at 0.01 lot, worst day -$71, max drawdown -$267; tick replay +$27.95/day.
+# Past results only - not a promise.
+
+[mt5]
+demo_only = true   # live orders only ever go to a DEMO account (fake money)
+# Leave these empty/0 to use whatever account the MT5 terminal is already logged into.
+terminal_path = ""      # e.g. "C:/Program Files/MetaTrader 5/terminal64.exe"
+login = 0
+password = ""
+server = ""
+allowed_login = 0   # safety lock: put your MT5 account number here (0 = any account)
+
+[symbol]
+name = "XAUUSDc"        # auto-maps to XAUUSDm on the Exness demo
+magic = 20261213        # unique per bot
+entry_timeframe = "M5"
+trend_timeframe = "H1"
+
+[strategy]
+type = "inside_bar"
+trend_filter = false
+sl_atr_mult = 2.0
+rr = 20.0
+trend_ema_fast = 50
+trend_ema_slow = 200
+rsi_period = 14
+atr_period = 14
+min_atr = 0.0           # no volatility filter (none in the research)
+max_atr = 1000.0
+
+[risk]
+breakeven_at_r = 1.0
+breakeven_offset_points = 100
+trail_atr_mult = 2.5
+max_hold_minutes = 0
+risk_per_trade_pct = 0.5    # tiny on purpose: always falls back to the minimum 0.01 lot on demo
+min_lot_on_demo = true
+close_at_profit = 0
+max_daily_loss_pct = 25.0   # stop for the day if down 25% (closed + floating)
+stop_if_equity_below = 10000  # USC ($100) - auto-converted on a USD account
+max_trades_per_day = 60
+max_open_positions = 1
+max_spread_points = 600     # skip entries when spread > $0.60
+cooldown_bars = 0
+deviation_points = 200
+
+[session]
+# Broker server time (Exness = UTC).
+trade_start = "00:00"
+trade_end = "23:59"
+close_all_at_end = false
+friday_cutoff = "20:00"
+weekends = false
+
+[backtest]
+initial_balance = 20000   # $200 in cents
+commission_per_lot = 0.0    # round-turn, account currency
+contract_size = 100         # oz per lot (check symbol spec in MT5)
+point = 0.001
+default_spread_points = 200 # used when the data has no spread column
+
+[paper]
+# Virtual balance used in dry run (account currency: 20000 USC = $200)
+start_balance = 20000

@@ -156,6 +156,13 @@ class Bot:
             self.last_event = (f"checked {last['time']:%H:%M}: no setup - waiting for a strong break of the "
                                f"last {self.p.get('breakout_bars', 20)} bars' high/low")
             return
+        if last["signal"] == 0 and kind == "fade_candle":
+            self.last_event = (f"checked {last['time']:%H:%M}: no setup - waiting for a candle body of "
+                               f"{self.p.get('big_candle_atr', 2.0)}x ATR or more to fade")
+            return
+        if last["signal"] == 0 and kind == "inside_bar":
+            self.last_event = f"checked {last['time']:%H:%M}: no setup - waiting for an inside bar to break"
+            return
         if last["signal"] == 0:   # explain on the dashboard why there's no trade
             if last["trend"] == 0:
                 why = f"{self.ttf} trend sideways"
