@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
@@ -10,199 +10,244 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Tradebot">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0e1117">
-<title>Tradebot control</title>
+<title>Tradebot</title>
 <style>
-  :root { --bg:#0e1117; --card:#161b22; --line:#2a313c; --text:#e6edf3; --mute:#8b949e; --green:#3fb950; --red:#f85149; --gold:#d29922; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
-  main { max-width:900px; margin:0 auto; padding:16px 14px 60px; }
-  header { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
-  h1 { font-size:1.3rem; margin:0; }
-  .pill { padding:4px 10px; border-radius:20px; font-size:.85rem; border:1px solid var(--line); }
-  .on { color:var(--green); border-color:#2ea04366; } .off { color:var(--red); border-color:#f8514966; }
-  .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:14px 0; }
-  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
-  .stat small { color:var(--mute); display:block; font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; }
-  .stat b { font-size:1.25rem; }
-  .bot { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
-  .bot .top { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
-  .bot h2 { font-size:1.05rem; margin:0; }
-  .ev { color:var(--mute); font-size:.9rem; margin:6px 0; word-break:break-word; }
-  .nums { display:flex; gap:16px; flex-wrap:wrap; font-size:.9rem; }
-  .pos { font-size:.85rem; margin-top:6px; color:var(--text); }
-  button { padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:#21262d; color:var(--text); font-size:.95rem; cursor:pointer; }
+  :root { --bg:#0e1117; --card:#161b22; --card2:#1c232c; --line:#2a313c; --text:#e6edf3; --mute:#8b949e; --green:#3fb950; --red:#f85149; --gold:#d29922; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  body { padding-bottom:env(safe-area-inset-bottom); }
+  .top { position:sticky; top:0; z-index:5; background:rgba(14,17,23,.96); backdrop-filter:blur(8px);
+         border-bottom:1px solid var(--line); padding:calc(10px + env(safe-area-inset-top)) 14px 10px; }
+  .bar { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .bar h1 { font-size:1.05rem; margin:0; font-weight:700; }
+  .live { display:flex; align-items:center; gap:6px; font-size:.8rem; color:var(--mute); }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--mute); }
+  .dot.on { background:var(--green); box-shadow:0 0 0 0 #3fb95099; animation:pulse 2s infinite; }
+  .dot.off { background:var(--red); }
+  @keyframes pulse { 70% { box-shadow:0 0 0 7px #3fb95000; } 100% { box-shadow:0 0 0 0 #3fb95000; } }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
+  .stats div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:7px 9px; min-width:0; }
+  .stats small { display:block; color:var(--mute); font-size:.68rem; text-transform:uppercase; letter-spacing:.04em; }
+  .stats b { font-size:1.05rem; white-space:nowrap; }
+  main { padding:12px 12px 40px; max-width:720px; margin:0 auto; }
+  .tools { display:flex; justify-content:space-between; align-items:center; margin:2px 2px 10px; }
+  .chip { border:1px solid var(--line); background:var(--card); color:var(--text); border-radius:20px; padding:7px 13px; font-size:.85rem; }
+  .chip.act { border-color:#2ea043; color:var(--green); }
+  .warn { background:#3b1416; border:1px solid #6e1b1f; color:#ffb3b0; border-radius:10px; padding:9px 12px; margin-bottom:10px; font-size:.88rem; }
+  .bot { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin-bottom:10px; }
+  .bot.stopped { opacity:.75; }
+  .head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .head h2 { font-size:1rem; margin:0; line-height:1.25; }
+  .pill { font-size:.72rem; font-weight:700; padding:3px 9px; border-radius:20px; border:1px solid var(--line); white-space:nowrap; }
+  .pill.on { color:var(--green); border-color:#2ea04366; background:#2ea0431a; }
+  .pill.off { color:var(--mute); }
+  .pill.wait { color:var(--gold); border-color:#d2992266; }
+  .ev { color:var(--mute); font-size:.82rem; margin:5px 0 8px; overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .nums { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .nums div { background:var(--card2); border-radius:9px; padding:6px 8px; }
+  .nums small { display:block; color:var(--mute); font-size:.68rem; }
+  .nums b { font-size:.98rem; }
+  .trade { display:flex; justify-content:space-between; align-items:center; background:var(--card2); border-left:3px solid var(--mute);
+           border-radius:8px; padding:7px 9px; margin-top:6px; font-size:.84rem; gap:6px; }
+  .trade.buy { border-left-color:var(--green); } .trade.sell { border-left-color:var(--red); }
+  .trade .sub { color:var(--mute); font-size:.74rem; }
+  .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  button.big { min-height:44px; border-radius:10px; border:1px solid var(--line); background:#21262d; color:var(--text); font-size:.95rem; font-weight:600; }
   button.go { background:#238636; border-color:#2ea043; } button.stop { background:#8b1d1d; border-color:#b62324; }
-  button:disabled { opacity:.4; }
+  button:disabled { opacity:.35; }
+  details { margin-top:8px; border-top:1px solid var(--line); padding-top:6px; }
+  summary { color:var(--mute); font-size:.82rem; padding:4px 0; list-style:none; cursor:pointer; }
+  summary::-webkit-details-marker { display:none; }
+  summary::before { content:"▸ "; } details[open] summary::before { content:"▾ "; }
+  .h { display:grid; grid-template-columns:auto 1fr auto; gap:2px 10px; align-items:center; font-size:.8rem; padding:5px 0; border-bottom:1px solid #20262e; }
+  .h .t { color:var(--mute); font-size:.74rem; } .h .px { color:var(--mute); font-size:.74rem; grid-column:2; }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:.72rem; color:var(--mute); margin:4px 0 0; }
   .g { color:var(--green); } .r { color:var(--red); }
-  input { width:100%; padding:12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:1rem; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:20px; }
-  .muted { color:var(--mute); font-size:.85rem; }
-  #msg { min-height:1.3em; margin:8px 0; }
-  details { margin-top:6px; } summary { cursor:pointer; color:var(--mute); font-size:.85rem; }
-  .hist { width:100%; border-collapse:collapse; font-size:.8rem; margin-top:6px; } .hist td { padding:4px 4px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  details { overflow-x:auto; }
-  pre { white-space:pre-wrap; font-size:.75rem; color:var(--mute); margin:6px 0 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-top:6px; font-size:.85rem; }
+  .muted { color:var(--mute); font-size:.8rem; }
+  input { width:100%; padding:13px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:1rem; }
+  a { color:var(--mute); }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>Tradebot control</h1>
-    <span id="live" class="pill">connecting...</span>
-  </header>
+<div class="top">
+  <div class="bar"><h1>Tradebot</h1><div class="live"><span id="dot" class="dot"></span><span id="livetxt">connecting…</span></div></div>
+  <div class="stats" id="stats" style="display:none">
+    <div><small>Balance</small><b id="bal">-</b></div>
+    <div><small>Equity</small><b id="eq">-</b></div>
+    <div><small>Today</small><b id="today">-</b></div>
+  </div>
+</div>
 
+<main>
   <div id="login" class="card" style="display:none">
-    <h2 style="margin-top:0;font-size:1.1rem">Enter your GitHub access key</h2>
-    <p class="muted">The fine-grained key for the private <b>tradebot-live</b> repo. It is kept only in this browser (nothing is sent anywhere except GitHub). Tip: open this in Chrome or Safari (not inside WhatsApp etc.) and use <b>Add to Home Screen</b> so you only enter it once.</p>
-    <input id="tok" type="password" placeholder="github_pat_..." autocomplete="off">
-    <p><button class="go" onclick="saveTok()">Connect</button></p>
+    <b style="font-size:1rem">Enter your GitHub access key</b>
+    <p class="muted">The fine-grained key for the private <b>tradebot-live</b> repo. It stays only on this phone. Open this page in Chrome or Safari (not inside WhatsApp etc.) and use <b>Add to Home Screen</b>, so you only enter it once.</p>
+    <input id="tok" type="password" placeholder="github_pat_…" autocomplete="off">
+    <div class="btns" style="grid-template-columns:1fr"><button class="big go" onclick="saveTok()">Connect</button></div>
     <p id="loginmsg" class="r"></p>
   </div>
 
   <div id="app" style="display:none">
-    <div class="row">
-      <div class="stat"><small>Balance</small><b id="bal">-</b></div>
-      <div class="stat"><small>Equity</small><b id="eq">-</b></div>
-      <div class="stat"><small>Today, all bots</small><b id="today">-</b></div>
-      <div class="stat"><small>Open trades</small><b id="nopen">-</b></div>
+    <div id="warn"></div>
+    <div class="tools">
+      <span class="muted" id="count"></span>
+      <button class="chip" id="toggle" onclick="toggleAll()">Show stopped</button>
     </div>
-    <div id="msg" class="muted"></div>
     <div id="bots"></div>
     <div class="card">
       <b>Recent commands</b>
       <div id="cmds" class="muted" style="margin-top:6px">none yet</div>
     </div>
-    <p class="muted" style="margin-top:20px">Status comes from the laptop every ~10 s; Start/Stop takes effect within ~5-15 s.
-      <a href="#" onclick="forget();return false" style="color:var(--mute)">Forget key on this device</a></p>
+    <p class="muted" style="text-align:center;margin-top:16px">Laptop uploads every ~8 s · commands run in ~2–10 s<br>
+      <a href="#" onclick="forget();return false">Forget key on this phone</a></p>
   </div>
 </main>
+
 <script>
 const REPO = "two3four/tradebot-live";
 const API = `https://api.github.com/repos/${REPO}/contents/`;
 let tok = localStorage.getItem("tb_token") || "";
-let last = null;
-const pending = {};   // bot -> action sent, waiting for the laptop
+let showAll = localStorage.getItem("tb_showall") === "1";
+let last = null, etag = null, polling = false;
+const pending = {};
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const money = v => v == null ? "-" : (v < 0 ? "-$" : "$") + Math.abs(v).toFixed(2);
+const money = v => v == null ? "–" : (v < 0 ? "-$" : "$") + Math.abs(v).toFixed(2);
 const cls = v => v > 0 ? "g" : v < 0 ? "r" : "";
 const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), c => c.charCodeAt(0)));
 const b64enc = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const $ = id => document.getElementById(id);
 
-async function gh(method, name, body) {
-  const r = await fetch(API + name, { method, cache: "no-store", headers: {
-      "Authorization": `Bearer ${tok}`, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+async function gh(method, name, body, extra) {
+  const r = await fetch(API + name, { method, cache: "no-store", headers: Object.assign({
+      "Authorization": `Bearer ${tok}`, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, extra || {}),
     body: body ? JSON.stringify(body) : undefined });
-  if (r.status === 401) { forget("That key was refused by GitHub."); throw new Error("bad key"); }
+  if (r.status === 401) { forget("That key was refused by GitHub - enter it again."); throw new Error("bad key"); }
   return r;
 }
 
 function saveTok() {
-  tok = document.getElementById("tok").value.trim();
-  if (!tok) return;
+  tok = $("tok").value.trim(); if (!tok) return;
   localStorage.setItem("tb_token", tok);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-  document.getElementById("tok").value = "";
-  show(); poll();
+  $("tok").value = ""; show(); poll();
 }
-function forget(why) {
-  localStorage.removeItem("tb_token"); tok = "";
-  document.getElementById("loginmsg").textContent = why || "";
-  show();
-}
+function forget(why) { localStorage.removeItem("tb_token"); tok = ""; etag = null; $("loginmsg").textContent = why || ""; show(); }
 function show() {
-  document.getElementById("login").style.display = tok ? "none" : "block";
-  document.getElementById("app").style.display = tok ? "block" : "none";
+  $("login").style.display = tok ? "none" : "block";
+  $("app").style.display = tok ? "block" : "none";
+  $("stats").style.display = tok ? "grid" : "none";
 }
+function toggleAll() { showAll = !showAll; localStorage.setItem("tb_showall", showAll ? "1" : "0"); render(); }
 
 async function poll() {
-  if (!tok) return;
+  if (!tok || polling) return;
+  polling = true;
   try {
-    const r = await gh("GET", "status.json");
-    if (r.status === 404) { setLive(false, "waiting for the laptop's first upload"); return; }
-    if (r.status === 403) { setLive(false, "GitHub rate limit - slowing down"); return; }
+    const r = await gh("GET", "status.json", null, etag ? { "If-None-Match": etag } : null);
+    if (r.status === 304) return;                       // nothing new (free for the rate limit)
+    if (r.status === 404) { setLive(false, "waiting for the laptop"); return; }
+    if (r.status === 403 || r.status === 429) { setLive(false, "GitHub busy - retrying"); return; }
+    etag = r.headers.get("ETag");
     const j = await r.json();
     last = JSON.parse(b64dec(j.content));
     render();
-  } catch (e) { if (tok) setLive(false, "can't reach GitHub"); }
+  } catch (e) { if (tok) setLive(false, "no connection"); }
+  finally { polling = false; }
 }
 
-function setLive(ok, text) {
-  const el = document.getElementById("live");
-  el.className = "pill " + (ok ? "on" : "off");
-  el.textContent = text;
-}
-
+function setLive(ok, text) { $("dot").className = "dot " + (ok ? "on" : "off"); $("livetxt").textContent = text; }
 function pill() {
-  const age = Math.round(Date.now() / 1000 - last.updated), fresh = age < 120;
-  setLive(fresh, fresh ? `laptop online · updated ${age}s ago` : `LAPTOP OFFLINE · last update ${last.updated_text}`);
+  if (!last) return;
+  const age = Math.max(0, Math.round(Date.now() / 1000 - last.updated));
+  if (age < 120) setLive(true, `live · ${age}s ago`);
+  else setLive(false, `OFFLINE · ${last.updated_text}`);
 }
 
 function render() {
   const s = last; if (!s) return;
   pill();
-  document.getElementById("bal").textContent = money(s.balance);
-  document.getElementById("eq").textContent = money(s.equity);
+  $("bal").textContent = money(s.balance);
+  $("eq").textContent = money(s.equity);
   const bots = s.bots || {};
   const today = Object.values(bots).reduce((a, b) => a + (b.today_closed_pnl || 0), 0);
-  const t = document.getElementById("today"); t.textContent = money(today); t.className = cls(today);
-  document.getElementById("nopen").textContent = (s.account_positions || []).length;
-  document.getElementById("msg").textContent = s.sync_error || "";
+  $("today").textContent = money(today); $("today").className = cls(today);
+  $("warn").innerHTML = s.sync_error ? `<div class="warn">${esc(s.sync_error)}</div>` : "";
 
   const done = s.commands_done || [];
   for (const k of Object.keys(pending)) if (done.some(d => d.id === pending[k].id)) delete pending[k];
 
+  const entries = Object.entries(bots);
+  const live = entries.filter(([k, b]) => b.running || pending[k]);
+  const stoppedN = entries.length - live.length;
+  const list = showAll ? entries : live;
+  $("count").textContent = `${live.length} live` + (stoppedN ? ` · ${stoppedN} stopped${showAll ? "" : " (hidden)"}` : "");
+  $("toggle").textContent = showAll ? "Live only" : `Show stopped (${stoppedN})`;
+  $("toggle").className = "chip" + (showAll ? "" : " act");
+  $("toggle").style.display = stoppedN ? "" : "none";
+
   const openNow = new Set([...document.querySelectorAll("details[open]")].map(d => d.dataset.k));
-  document.getElementById("bots").innerHTML = Object.entries(bots).map(([k, b]) => {
+  $("bots").innerHTML = list.length ? list.map(([k, b]) => {
     const p = pending[k];
-    const state = p ? `<span class="pill">${esc(p.action)} sent...</span>`
-                    : `<span class="pill ${b.running ? "on" : "off"}">${b.running ? "LIVE" : "Stopped"}</span>`;
-    const pos = (b.positions || []).map(x =>
-      `<div class="pos">${esc(x.side)} ${esc(x.lots)} @ ${esc(x.open)} · SL ${esc(x.sl)} · TP ${esc(x.tp)} · <span class="${cls(x.profit)}">${money(x.profit)}</span></div>`).join("");
-    return `<div class="bot">
-      <div class="top"><h2>${esc(b.title)}</h2>${state}</div>
+    const state = p ? `<span class="pill wait">${p.action === "start" ? "starting…" : "stopping…"}</span>`
+                    : `<span class="pill ${b.running ? "on" : "off"}">${b.running ? "LIVE" : "STOPPED"}</span>`;
+    const trades = (b.positions || []).map(x => `<div class="trade ${x.side === "BUY" ? "buy" : "sell"}">
+        <div><b>${esc(x.side)}</b> ${esc(x.lots)} @ ${esc(x.open)}<div class="sub">SL ${esc(x.sl)} · TP ${esc(x.tp)}</div></div>
+        <b class="${cls(x.profit)}">${money(x.profit)}</b></div>`).join("");
+    const hist = (b.history || []).slice().reverse().map(x => `<div class="h">
+        <span class="t">${new Date(x.time * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"})}</span>
+        <span>${esc(x.side)} <span class="muted">${esc(x.why)}</span></span>
+        <b class="${cls(x.profit)}">${money(x.profit)}</b>
+        <span class="px">${esc(x.open)} → ${esc(x.close)}</span></div>`).join("");
+    return `<div class="bot ${b.running ? "" : "stopped"}">
+      <div class="head"><h2>${esc(b.title)}</h2>${state}</div>
       <div class="ev">${esc(b.running ? (b.last_event || "") : "not running")}</div>
-      <div class="nums"><span>Today <b class="${cls(b.today_closed_pnl)}">${money(b.today_closed_pnl)}</b></span>
-        <span>Trades <b>${esc(b.today_entries ?? "-")}</b></span>
-        <span>Open P/L <b class="${cls(b.floating_pnl)}">${money(b.floating_pnl)}</b></span></div>
-      ${pos}
-      <div style="margin-top:10px;display:flex;gap:8px">
-        <button class="go" ${b.running || p ? "disabled" : ""} onclick="cmd('${esc(k)}','start')">Start${b.demo_only ? " (demo)" : ""}</button>
-        <button class="stop" ${!b.running || p ? "disabled" : ""} onclick="cmd('${esc(k)}','stop')">Stop</button>
+      <div class="nums">
+        <div><small>Today</small><b class="${cls(b.today_closed_pnl)}">${money(b.today_closed_pnl)}</b></div>
+        <div><small>Open P/L</small><b class="${cls(b.floating_pnl)}">${money(b.floating_pnl)}</b></div>
+        <div><small>7 days</small><b class="${cls(b.week_pnl)}">${money(b.week_pnl)}</b></div>
       </div>
-      <div class="nums" style="margin-top:8px"><span class="muted">7 days: <b class="${cls(b.week_pnl)}">${money(b.week_pnl)}</b> · ${esc(b.week_trades ?? 0)} trades · ${esc(b.week_wins ?? 0)} wins</span></div>
-      <details data-k="h-${esc(k)}"><summary>trade history (last ${(b.history || []).length})</summary>${(b.history || []).length ? `<table class="hist">${(b.history || []).slice().reverse().map(x =>
-        `<tr><td>${new Date(x.time * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"})}</td><td>${esc(x.side)}</td><td>${esc(x.open)} → ${esc(x.close)}</td><td>${esc(x.why)}</td><td class="${cls(x.profit)}">${money(x.profit)}</td></tr>`).join("")}</table>` : `<div class="muted">no closed trades in 7 days</div>`}</details>
-      <details data-k="l-${esc(k)}"><summary>log</summary><pre>${esc((b.log || []).join("\n"))}</pre></details>
+      ${trades}
+      <div class="btns">
+        <button class="big go" ${b.running || p ? "disabled" : ""} onclick="cmd('${esc(k)}','start')">Start</button>
+        <button class="big stop" ${!b.running || p ? "disabled" : ""} onclick="cmd('${esc(k)}','stop')">Stop</button>
+      </div>
+      <details data-k="h-${esc(k)}"><summary>History · ${esc(b.week_trades ?? 0)} trades, ${esc(b.week_wins ?? 0)} wins (7 days)</summary>
+        ${hist || `<div class="muted">no closed trades in 7 days</div>`}</details>
+      <details data-k="l-${esc(k)}"><summary>Log</summary><pre>${esc((b.log || []).join("\n"))}</pre></details>
     </div>`;
-  }).join("");
+  }).join("") : `<div class="card muted">No bots are running. Tap “Show stopped” to start one.</div>`;
   document.querySelectorAll("details[data-k]").forEach(d => { if (openNow.has(d.dataset.k)) d.open = true; });
 
-  document.getElementById("cmds").innerHTML = done.length ? done.slice().reverse().slice(0, 8).map(d =>
-    `${new Date(d.time * 1000).toLocaleTimeString()} · ${esc(d.action)} ${esc((bots[d.bot] || {}).title || d.bot)} → ${esc(d.result)}`).join("<br>") : "none yet";
+  $("cmds").innerHTML = done.length ? done.slice().reverse().slice(0, 6).map(d =>
+    `${new Date(d.time * 1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"})} · ${esc(d.action)} ${esc((bots[d.bot] || {}).title || d.bot)} → ${esc(d.result)}`).join("<br>") : "none yet";
 }
 
 async function cmd(bot, action) {
   const title = ((last.bots || {})[bot] || {}).title || bot;
   if (!confirm(`${action === "start" ? "Start" : "Stop"} ${title}?` + (action === "start" ? "\n\nIt will place trades on the MT5 account." : ""))) return;
   const c = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), bot, action, time: Date.now() };
+  pending[bot] = c; render();
   for (let attempt = 0; attempt < 3; attempt++) {
     const r = await gh("GET", "commands.json");
     let list = [], sha;
     if (r.status === 200) { const j = await r.json(); sha = j.sha; try { list = JSON.parse(b64dec(j.content)).commands || []; } catch (e) {} }
     list = list.concat([c]).slice(-30);
     const put = await gh("PUT", "commands.json", { message: `${action} ${bot}`, content: b64enc(JSON.stringify({ commands: list })), ...(sha ? { sha } : {}) });
-    if (put.ok) { pending[bot] = c; render(); return; }
-    if (put.status !== 409 && put.status !== 422) { alert(`GitHub refused the command (HTTP ${put.status}). Does the key have Contents: read and write?`); return; }
+    if (put.ok) return;
+    if (put.status !== 409 && put.status !== 422) { delete pending[bot]; render(); alert(`GitHub refused the command (HTTP ${put.status}).`); return; }
   }
-  alert("Couldn't send the command - try again.");
+  delete pending[bot]; render(); alert("Couldn't send the command - try again.");
 }
 
 show();
 poll();
-setInterval(poll, 5000);
-setInterval(() => last && pill(), 1000);   // keep the "updated Xs ago" ticking
+setInterval(poll, 2000);
+setInterval(pill, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 </script>
 </body>
 </html>

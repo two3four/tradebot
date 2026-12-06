@@ -20,7 +20,8 @@ from pathlib import Path
 
 REPO = "two3four/tradebot-live"
 API = f"https://api.github.com/repos/{REPO}/contents/"
-STATUS_EVERY, HEARTBEAT_EVERY, COMMANDS_EVERY = 10, 60, 5
+# GitHub allows ~500 file saves an hour -> one status save every 8 s at most; command checks use ETags (free)
+STATUS_EVERY, HEARTBEAT_EVERY, COMMANDS_EVERY = 8, 60, 2
 MAX_COMMAND_AGE = 10 * 60                     # ignore commands older than 10 min (e.g. laptop was off)
 log = logging.getLogger("github_sync")
 
@@ -39,6 +40,7 @@ class GitHubSync:
         self.last_error = ""
         self.history: dict = {}
         self.history_at = 0.0
+        self.backoff_until = 0.0
 
     # ------------------------------------------------------------ GitHub API
     def _req(self, method: str, name: str, body: dict | None = None, etag: str | None = None):
@@ -127,6 +129,10 @@ class GitHubSync:
             self.status_sha = j["content"]["sha"]
             self.last_payload, self.last_put = p, now
             self.last_error = ""
+        elif code in (403, 429):                       # GitHub rate limit: pause uploads for 90 s
+            self.backoff_until = now + 90
+            self.last_error = "GitHub rate limit - pausing uploads 90 s"
+            log.warning(self.last_error)
         else:
             self.status_sha = None                     # refetch the sha next time (409/422 = stale sha)
             self.last_error = f"status upload failed (HTTP {code})"
@@ -173,7 +179,7 @@ class GitHubSync:
         while True:
             try:
                 self.pull_commands()
-                if time.time() >= next_status or self.last_payload is None:
+                if time.time() >= self.backoff_until and (time.time() >= next_status or self.last_payload is None):
                     self.push_status()
                     next_status = time.time() + STATUS_EVERY
             except Exception as e:                     # never let sync problems touch the bots
