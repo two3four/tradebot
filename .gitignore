@@ -1,0 +1,8 @@
+# private / machine-specific
+*.log
+status_*.json
+trades*.csv
+data/
+.claude/
+__pycache__/
+*.pyc

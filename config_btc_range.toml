@@ -1,0 +1,78 @@
+# BTC RANGE BOUNCE - DEMO ONLY. Backtest (Dec 2025 - Dec 2026): LOST money in every setting tried; these are the least-bad. For watching only.
+# Money amounts are in cents (20000 = $200); converted automatically on a USD demo.
+
+[mt5]
+demo_only = true   # live orders only ever go to a DEMO account (fake money)
+# Leave these empty/0 to use whatever account the MT5 terminal is already logged into.
+terminal_path = ""      # e.g. "C:/Program Files/MetaTrader 5/terminal64.exe"
+login = 0
+password = ""
+server = ""
+allowed_login = 0   # safety lock: put your MT5 account number here (0 = any account)
+
+[symbol]
+name = "BTCUSDc"        # Exness cent BTC symbol
+magic = 20261209        # unique per bot
+entry_timeframe = "M5"  # BTC: M1 had no edge
+trend_timeframe = "H1"
+
+[strategy]
+type = "range_reversion"   # buy the bottom / sell the top of a sideways range
+bb_period = 20
+bb_std = 1.5 
+rsi_buy_below = 45 
+rsi_sell_above = 55 
+only_when_sideways = false 
+# Trend filter (on trend_timeframe, closed bars only)
+trend_ema_fast = 50
+trend_ema_slow = 200
+# Entry (on entry_timeframe)
+entry_ema_fast = 9
+entry_ema_slow = 21
+pullback_lookback = 3   # bars in which price must have touched the fast EMA
+rsi_period = 14
+rsi_long_min = 40
+rsi_long_max = 70
+rsi_short_min = 30
+rsi_short_max = 60
+atr_period = 14
+sl_atr_mult = 2.0 
+rr = 1.5 
+min_atr = 0.0          # skip dead markets (price units, i.e. $)
+max_atr = 1000000          # skip news spikes
+
+[risk]
+risk_per_trade_pct = 0.5    # % of balance lost if the stop is hit
+close_at_profit = 5          # close each trade at +5 cents ($0.05) net after spread; 0 = off
+
+stop_if_equity_below = 10000
+daily_profit_target = 0
+max_daily_loss_pct = 2    # stop trading for the day after this drawdown (closed + floating)
+max_trades_per_day = 50
+max_open_positions = 1
+max_spread_points = 2000    # skip entries when spread is wider (BTCUSDc: 1 point = $0.01)
+cooldown_bars = 1           # entry-timeframe bars to wait after an entry
+breakeven_at_r = 0.5        # move SL to entry once price is this many R in profit (0 = off)
+breakeven_offset_points = 200
+trail_atr_mult = 0.0        # trail SL at ATR x this after breakeven (0 = off)
+max_hold_minutes = 60       # time stop: close any trade after this many minutes (0 = off)
+deviation_points = 1500    # max slippage accepted on market orders
+
+[session]
+# Times are in your BROKER'S SERVER TIME (the clock shown in MT5 Market Watch).
+trade_start = "00:00"   # 24 hours (user choice for paper trading; 12:00-18:00 tested better)
+trade_end = "23:59"
+close_all_at_end = false    # flatten bot positions when the session ends
+friday_cutoff = ""          # not used for 24/7 markets
+weekends = true             # BTC trades Saturday and Sunday too
+
+[backtest]
+initial_balance = 20000   # $200 in cents
+commission_per_lot = 0.0    # round-turn, account currency
+contract_size = 1.0         # 1 lot = 0.01 BTC; in USC a $1 move = 1 USC per lot
+point = 0.01
+default_spread_points = 700 # used when the data has no spread column
+
+[paper]
+# Virtual balance used in dry run (account currency: 20000 USC = $200)
+start_balance = 20000

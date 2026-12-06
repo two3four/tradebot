@@ -1,0 +1,62 @@
+# FAST scalping profile: M1 entries, only big candles (ATR >= $3), 10-minute time stop.
+# Run with: python bot.py --config config_fast.toml
+# XAUUSD scalper settings. Edit and restart the bot to apply.
+
+[mt5]
+# Leave these empty/0 to use whatever account the MT5 terminal is already logged into.
+terminal_path = ""      # e.g. "C:/Program Files/MetaTrader 5/terminal64.exe"
+login = 0
+password = ""
+server = ""
+
+[symbol]
+name = "XAUUSDm"        # your broker's gold symbol: XAUUSD, XAUUSDm, GOLD, XAUUSD.r ...
+magic = 20261206        # tags this bot's orders so it never touches your manual trades
+entry_timeframe = "M1"  # FAST profile
+trend_timeframe = "H1"
+
+[strategy]
+# Trend filter (on trend_timeframe, closed bars only)
+trend_ema_fast = 50
+trend_ema_slow = 200
+# Entry (on entry_timeframe)
+entry_ema_fast = 9
+entry_ema_slow = 21
+pullback_lookback = 3   # bars in which price must have touched the fast EMA
+rsi_period = 14
+rsi_long_min = 40
+rsi_long_max = 70
+rsi_short_min = 30
+rsi_short_max = 60
+atr_period = 14
+sl_atr_mult = 2.0       # stop-loss = ATR x this (tuned)
+rr = 2.0                # take-profit = stop distance x this (tuned)
+min_atr = 3.00          # skip dead markets (price units, i.e. $)
+max_atr = 6.00          # skip news spikes
+
+[risk]
+risk_per_trade_pct = 0.5    # % of balance lost if the stop is hit
+max_daily_loss_pct = 2.0    # stop trading for the day after this drawdown (closed + floating)
+max_trades_per_day = 15
+max_open_positions = 1
+max_spread_points = 350     # skip entries when spread is wider (Exness XAUUSDm: 1 point = 0.001)
+cooldown_bars = 3           # entry-timeframe bars to wait after an entry
+breakeven_at_r = 0.0        # move SL to entry once price is this many R in profit (0 = off)
+breakeven_offset_points = 100
+trail_atr_mult = 0.0        # trail SL at ATR x this after breakeven (0 = off)
+max_hold_minutes = 10       # time stop: close any trade after this many minutes (0 = off)
+deviation_points = 200     # max slippage accepted on market orders
+
+[session]
+# Times are in your BROKER'S SERVER TIME (the clock shown in MT5 Market Watch).
+trade_start = "12:00"   # tuned: London/NY overlap (Exness server = UTC)
+trade_end = "18:00"
+close_all_at_end = false    # flatten bot positions when the session ends
+friday_cutoff = "20:00"     # no new trades on Friday after this
+
+[backtest]
+initial_balance = 10000
+commission_per_lot = 0.0    # round-turn, account currency
+contract_size = 100         # oz per lot (check symbol spec in MT5)
+point = 0.001
+default_spread_points = 200 # used when the data has no spread column

@@ -1,0 +1,71 @@
+# CENT ACCOUNT profile (fast scalping settings, 4.5% risk - chosen by user, aiming for ~$5/day on $200).
+# On a cent account, $200 shows as 20,000 USC; all balances and P/L are in cents.
+# Run with: python bot.py --config config_cent.toml
+# XAUUSD scalper settings. Edit and restart the bot to apply.
+
+[mt5]
+# Leave these empty/0 to use whatever account the MT5 terminal is already logged into.
+terminal_path = ""      # e.g. "C:/Program Files/MetaTrader 5/terminal64.exe"
+login = 0
+password = ""
+server = ""
+allowed_login = 0   # safety lock: put your MT5 account number here (0 = any account)
+
+[symbol]
+name = "XAUUSDc"        # your broker's gold symbol: XAUUSD, XAUUSDm, GOLD, XAUUSD.r ...
+magic = 20261206        # tags this bot's orders so it never touches your manual trades
+entry_timeframe = "M1"  # FAST profile
+trend_timeframe = "H1"
+
+[strategy]
+# Trend filter (on trend_timeframe, closed bars only)
+trend_ema_fast = 50
+trend_ema_slow = 200
+# Entry (on entry_timeframe)
+entry_ema_fast = 9
+entry_ema_slow = 21
+pullback_lookback = 3   # bars in which price must have touched the fast EMA
+rsi_period = 14
+rsi_long_min = 40
+rsi_long_max = 70
+rsi_short_min = 30
+rsi_short_max = 60
+atr_period = 14
+sl_atr_mult = 2.0       # stop-loss = ATR x this (tuned)
+rr = 2.0                # take-profit = stop distance x this (tuned)
+min_atr = 3.00          # skip dead markets (price units, i.e. $)
+max_atr = 6.00          # skip news spikes
+
+[risk]
+risk_per_trade_pct = 4.5    # % of balance lost if the stop is hit (user choice for ~$5/day; HIGH RISK)
+close_at_profit = 0          # normal take-profit (the +$0.05 close lost money on gold in testing)
+max_daily_loss_pct = 18.0   # stop for the day after ~4 full losses (closed + floating)
+stop_if_equity_below = 10000  # USC: stop opening trades if the account falls below $100 (0 = off)
+max_trades_per_day = 15
+max_open_positions = 1
+max_spread_points = 350     # skip entries when spread is wider (Exness XAUUSDm: 1 point = 0.001)
+cooldown_bars = 3           # entry-timeframe bars to wait after an entry
+breakeven_at_r = 0.0        # move SL to entry once price is this many R in profit (0 = off)
+breakeven_offset_points = 100
+trail_atr_mult = 0.0        # trail SL at ATR x this after breakeven (0 = off)
+max_hold_minutes = 10       # time stop: close any trade after this many minutes (0 = off)
+deviation_points = 200     # max slippage accepted on market orders
+
+[session]
+# Times are in your BROKER'S SERVER TIME (the clock shown in MT5 Market Watch).
+trade_start = "00:00"   # all market hours (user choice; 12:00-18:00 tested better: +$6.37 vs +$1.33/day)
+trade_end = "23:59"
+close_all_at_end = false    # flatten bot positions when the session ends
+friday_cutoff = ""          # off
+weekends = true             # lets it trade from the Sunday-night open (no gold prices while closed)
+
+[backtest]
+initial_balance = 20000   # $200 in cents
+commission_per_lot = 0.0    # round-turn, account currency
+contract_size = 100         # oz per lot (check symbol spec in MT5)
+point = 0.001
+default_spread_points = 200 # used when the data has no spread column
+
+[paper]
+# Virtual balance used in dry run (account currency: 20000 USC = $200)
+start_balance = 20000

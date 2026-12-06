@@ -1,0 +1,24 @@
+﻿99,000 bars, in-sample < 2026-11-15 <= out-of-sample, 1296 combinations
+  216/1296 done (41s)
+  432/1296 done (79s)
+  648/1296 done (116s)
+  864/1296 done (156s)
+  1080/1296 done (195s)
+  1296/1296 done (231s)
+
+Top 10 by in-sample profit factor (min 100 trades):
+trend_timeframe  pullback_lookback atr_band  sl_atr_mult  rr  breakeven_at_r  max_hold_minutes     session  is_trades  is_pf  is_net_pct  is_dd_pct  oos_trades  oos_pf  oos_net_pct  oos_dd_pct
+             H1                  3      mid          1.0 2.0             0.0                30 00:00-23:59        513  1.254       44.24     -18.43         249   0.876       -10.45      -13.28
+             H1                  3      mid          1.0 2.0             0.0                 0 00:00-23:59        516  1.225       39.20     -20.84         249   0.876       -10.45      -13.28
+             H1                  3      mid          1.5 2.0             0.5                30 00:00-23:59        523  1.221       21.60     -15.38         274   1.061         3.35       -7.68
+             H1                  3      mid          1.0 2.0             0.0                10 00:00-23:59        520  1.209       34.04     -17.49         258   0.921        -6.45      -11.24
+             H1                  3      mid          1.5 2.0             0.5                 0 00:00-23:59        523  1.198       19.58     -15.80         274   1.067         3.70       -7.34
+             H1                  3      mid          1.5 1.5             0.5                 0 00:00-23:59        525  1.186       18.34     -14.98         276   0.971        -1.57       -7.48
+             H1                  3      mid          1.5 1.5             0.5                30 00:00-23:59        525  1.186       18.34     -14.98         276   0.971        -1.57       -7.48
+             H1                  3      mid          2.0 1.0             0.0                10 00:00-23:59        535  1.177       17.59      -9.31         283   1.022         1.17       -5.22
+             H1                  3      mid          1.5 2.0             0.5                10 00:00-23:59        533  1.175       16.83     -15.49         270   0.969        -1.64       -6.37
+            M15                  3      mid          1.0 2.0             0.0                30 00:00-23:59        573  1.173       32.18     -18.66         255   0.747       -21.68      -24.28
+
+In-sample profitable combos: 124/1288
+Out-of-sample profitable among the top 10: 3
+Out-of-sample profitable overall: 666/1296

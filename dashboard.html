@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scalper Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f1218; --panel:#171b23; --line:#262c38; --text:#e6e9ef; --muted:#8b93a3;
+          --green:#2fbf71; --red:#e5484d; --amber:#f5a524; --blue:#4c8dff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  .goal { margin-left:auto; display:flex; align-items:center; gap:10px; color:var(--muted); }
+  .goal b { color:var(--text); font-variant-numeric:tabular-nums; }
+  .bar { width:180px; height:8px; background:var(--line); border-radius:4px; overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--green); width:0; transition:width .4s; }
+  nav { display:flex; gap:4px; padding:0 20px; border-bottom:1px solid var(--line); }
+  nav button { background:none; border:0; color:var(--muted); padding:12px 16px; font:inherit; cursor:pointer;
+               border-bottom:2px solid transparent; display:flex; gap:8px; align-items:center; }
+  nav button.active { color:var(--text); border-bottom-color:var(--blue); }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted); display:inline-block; }
+  .dot.dry { background:var(--amber); } .dot.live { background:var(--green); }
+  main { padding:20px; max-width:1200px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:16px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .card .k { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .card .v { font-size:22px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .pos { color:var(--green); } .neg { color:var(--red); }
+  .row { display:grid; grid-template-columns:1fr 340px; gap:16px; }
+  @media (max-width:900px) { .row { grid-template-columns:1fr; } }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 10px; font-weight:600; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .controls { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .btn { border:1px solid var(--line); background:#202633; color:var(--text); padding:9px 14px; border-radius:6px;
+         font:inherit; cursor:pointer; }
+  .btn:hover { border-color:#3a4252; }
+  .btn.live { background:#163d28; border-color:#1f6b43; } .btn.stop { background:#3d1a1c; border-color:#6b2a2e; }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+  label { display:block; color:var(--muted); font-size:12px; margin:10px 0 4px; }
+  input[type=number] { width:100%; background:#0f1218; border:1px solid var(--line); color:var(--text);
+                       border-radius:6px; padding:8px; font:inherit; }
+  .hint { color:var(--muted); font-size:12px; margin-top:6px; }
+  .warn { background:#3a2a0e; border:1px solid #6b4e17; color:#f3d08a; padding:10px 12px; border-radius:6px; margin-bottom:12px; }
+  .log { background:#0b0d12; border:1px solid var(--line); border-radius:8px; padding:10px; height:280px; overflow:auto;
+         font:12px/1.5 Consolas, monospace; white-space:pre-wrap; color:#b9c0cc; }
+  .msg { min-height:20px; color:var(--amber); margin-bottom:8px; }
+  .empty { color:var(--muted); padding:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Scalper Dashboard</h1>
+  <span id="clock" style="color:var(--muted)"></span>
+  <div class="goal">Today, all bots: <b id="goalText">$0.00 / $5.00</b><div class="bar"><i id="goalBar"></i></div></div>
+</header>
+<nav id="tabs"></nav>
+<main id="view"><div class="empty">Loading…</div></main>
+
+<script>
+const GOAL_USD = 5;
+let state = {}, active = "gold", formDirty = false;
+
+const usd = v => (v < 0 ? "-$" : "$") + Math.abs(v).toFixed(2);
+const toUsd = (v, cur) => cur && cur.toUpperCase().startsWith("US") && cur.toUpperCase() !== "USD" ? v / 100 : v; // USC -> USD
+const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
+const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+
+function mode(b) {
+  if (!b.running) return {txt:"Stopped", dot:""};
+  if (b.status && !b.status.dry_run) return {txt:"LIVE", dot:"live"};
+  return {txt:"Dry run", dot:"dry"};
+}
+
+async function api(path, body) {
+  const r = await fetch(path, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {});
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+
+async function refresh() {
+  try { state = await api("/api/state"); render(); }
+  catch (e) { document.getElementById("view").innerHTML = `<div class="warn">Dashboard server not reachable: ${esc(e.message)}</div>`; }
+}
+
+function renderTabs() {
+  document.getElementById("tabs").innerHTML = Object.entries(state).map(([k, b]) => {
+    const m = mode(b);
+    return `<button class="${k === active ? "active" : ""}" onclick="active='${k}';formDirty=false;window._force=true;render()"><span class="dot ${m.dot}"></span>${esc(b.title)} · ${m.txt}</button>`;
+  }).join("");
+}
+
+function renderGoal() {
+  let today = 0;
+  for (const b of Object.values(state)) {
+    const s = b.status; if (!s || !b.running) continue;
+    const src = s.paper || s;   // paper numbers in dry run
+    today += toUsd(src.today_closed_pnl + src.floating_pnl, s.currency);
+  }
+  document.getElementById("goalText").innerHTML = `<span class="${cls(today)}">${usd(today)}</span> / $${GOAL_USD.toFixed(2)}`;
+  document.getElementById("goalBar").style.width = Math.max(0, Math.min(100, today / GOAL_USD * 100)) + "%";
+}
+
+let lastKey = "";
+function render() {
+  document.getElementById("clock").textContent = new Date().toLocaleTimeString();
+  // only redraw when something visible changed, so clicks and typing are never interrupted
+  const key = active + JSON.stringify(state, (k, v) => ["updated", "status_age", "server_time"].includes(k) ? undefined : v);
+  if (key === lastKey && !window._force) return;
+  lastKey = key; window._force = false;
+  renderTabs(); renderGoal();
+  const b = state[active]; if (!b) return;
+  const s = b.status, cur = s ? s.currency : "USC", m = mode(b);
+  const warnings = [];
+  if (b.running && s && !s.dry_run && !s.algo_trading) warnings.push("LIVE mode but Algo Trading is OFF in MT5 – no orders can be placed. Turn on the Algo Trading button in MT5.");
+  if (s && s.balance === 0 && !s.paper) warnings.push("Account balance is 0 – signals are skipped until your deposit arrives.");
+  if (s && s.paper) warnings.push("PAPER TRADING – these are pretend trades on live prices with a virtual balance. No real money is used.");
+  if (b.running && b.status_age > 20) warnings.push("No status update for " + Math.round(b.status_age) + "s – is MT5 open and connected?");
+  if (b.running && !b.managed) warnings.push("This bot was started outside this dashboard window (or before the dashboard restarted). It is running; the Stop button still works.");
+  if (active === "btc_active") warnings.push("Comparison bot: looser filters, about 5 trades a day. DEMO account only. In backtests it lost 50% in a year, while the main Bitcoin bot made +16.5%.");
+  if (active === "btc_range") warnings.push("Range bounce: buys the bottom / sells the top of a sideways market, about 3-4 trades a day. DEMO account only. In backtests it lost 23% in a year (every setting tried lost).");
+  if (active === "btc_seconds") warnings.push("1-minute range scalper (tuned on 14 days of real ticks): buys dips below the lower band / sells spikes above the upper band, up to 3 trades at once, about 110 trades a day (RSI limits 45/55), target 2x stop. Skips trades for 5 min after heavy opposite order flow on Binance. DEMO account only. Tick replay: about +$12/day (first 9 days) and +$25/day (last 5), worst day -$25. Only 2 weeks of data - promising, not proven. Stops itself for the day after losing 20% (about $38).");
+  if (active === "btc_breakout") warnings.push("Breakout: trades strong breaks of the last 3 hours' high/low, about 6-7 trades a day. DEMO account only. In backtests it lost 37% in a year (every setting tried lost).");
+  if (active === "btc") warnings.push("BTC is experimental: in testing it made only +2.6% in the 4 months the tuning never saw.");
+
+  const P = s && s.paper ? s.paper : s, tag = s && s.paper ? " (paper)" : "";
+  const cards = s ? `
+    <div class="card"><div class="k">Balance${tag}</div><div class="v">${usd(toUsd(P.balance, cur))}</div></div>
+    <div class="card"><div class="k">Equity${tag}</div><div class="v">${usd(toUsd(P.equity, cur))}</div></div>
+    <div class="card"><div class="k">Today (closed)${tag}</div><div class="v ${cls(P.today_closed_pnl)}">${usd(toUsd(P.today_closed_pnl, cur))}</div></div>
+    <div class="card"><div class="k">Open P/L${tag}</div><div class="v ${cls(P.floating_pnl)}">${usd(toUsd(P.floating_pnl, cur))}</div></div>
+    <div class="card"><div class="k">Trades today${tag}</div><div class="v">${P.today_entries}</div></div>
+    ${s.paper ? `<div class="card"><div class="k">Total paper P/L</div><div class="v ${cls(s.paper.total_pnl)}">${usd(toUsd(s.paper.total_pnl, cur))}</div></div>
+    <div class="card"><div class="k">Paper trades / wins</div><div class="v">${s.paper.trades} / ${s.paper.wins}</div></div>` : ""}
+    <div class="card"><div class="k">Session</div><div class="v" style="font-size:16px">${s.in_session ? "Open – watching" : "Closed – waiting"}</div></div>
+    <div class="card"><div class="k">Spread</div><div class="v" style="font-size:16px">${s.spread ?? "–"} pts</div></div>
+    <div class="card"><div class="k">Risk / trade</div><div class="v" style="font-size:16px">${s.risk_pct}%</div></div>`
+    : `<div class="card"><div class="k">Status</div><div class="v" style="font-size:16px">No data yet – start the bot</div></div>`;
+
+  const positions = s && P.positions.length ? `<table><tr><th>Side</th><th>Lots</th><th>Open</th><th>SL</th><th>TP</th><th>P/L</th></tr>${
+      P.positions.map(p => `<tr><td>${p.side}</td><td>${p.lots}</td><td>${p.open}</td><td>${p.sl}</td><td>${p.tp}</td><td class="${cls(p.profit)}">${usd(toUsd(p.profit, cur))}</td></tr>`).join("")
+    }</table>` : `<div class="empty">No open trades${tag}</div>`;
+  // every open trade on the MT5 account, from whichever bot reported most recently
+  const live = Object.values(state).filter(x => x.status && x.status.account_positions && !x.status.dry_run)
+                     .sort((a, b2) => a.status_age - b2.status_age)[0];
+  const owner = mg => { const o = Object.values(state).find(x => x.magic === mg); return o ? o.title : mg === 20261299 ? "Test trade" : (mg ? `other (tag ${mg})` : "You (manual)"); };
+  const allPos = live ? (live.status.account_positions.length
+    ? `<table><tr><th>Placed by</th><th>Symbol</th><th>Side</th><th>Lots</th><th>Open</th><th>SL</th><th>TP</th><th>P/L</th></tr>${
+        live.status.account_positions.map(p => `<tr><td>${esc(owner(p.magic))}${p.comment ? " · " + esc(p.comment) : ""}</td><td>${esc(p.symbol)}</td><td>${p.side}</td><td>${p.lots}</td><td>${p.open}</td><td>${p.sl}</td><td>${p.tp}</td><td class="${cls(p.profit)}">${usd(toUsd(p.profit, live.status.currency))}</td></tr>`).join("")
+      }</table>` : `<div class="empty">No open trades on the MT5 account</div>`) : "";
+  const allCard = live ? `<div class="card" style="margin-bottom:16px"><h2>All trades on the MT5 account</h2>${allPos}</div>` : "";
+  const history = s && s.paper ? `<div class="card" style="margin-bottom:16px"><h2>Paper trade history</h2>${
+      s.paper.recent.length ? `<table><tr><th>Closed</th><th>Side</th><th>Lots</th><th>Open</th><th>Close</th><th>Why</th><th>P/L</th></tr>${
+        s.paper.recent.map(c => `<tr><td>${c.time}</td><td>${c.side}</td><td>${c.lots}</td><td>${c.open}</td><td>${c.close}</td><td>${esc(c.reason)}</td><td class="${cls(c.pnl)}">${usd(toUsd(c.pnl, cur))}</td></tr>`).join("")
+      }</table>` : `<div class="empty">No paper trades closed yet</div>`}</div>` : "";
+
+  const st = b.settings;
+  const settingsHtml = `
+    <label>Risk per trade (%)</label><input type="number" id="f_risk" step="0.1" min="0.1" max="20" value="${st.risk_pct}">
+    <label>Daily loss limit (%)</label><input type="number" id="f_dl" step="1" min="1" value="${st.max_daily_loss_pct}">
+    <label>Stop for the day at profit ($, 0 = off)</label><input type="number" id="f_tgt" step="1" min="0" value="${st.daily_target_usd}">
+    <div class="hint">In backtests, stopping at +$5 cut average profit roughly in half: big days pay for the losing ones.</div>
+    <label>Stop trading if account falls below ($, 0 = off)</label><input type="number" id="f_floor" step="10" min="0" value="${st.equity_floor_usd}">
+    <div class="controls" style="margin-top:12px"><button class="btn" onclick="save()">Save settings</button></div>
+    <div class="hint">Saved settings apply the next time the bot starts.</div>`;
+
+  const view = document.getElementById("view");
+  const typed = {};   // keep what the user is typing across refreshes
+  if (formDirty) document.querySelectorAll("#settings input").forEach(i => typed[i.id] = i.value);
+  const focused = document.activeElement && document.activeElement.id;
+  const settingsInner = settingsHtml;
+  const logEl = document.getElementById("log"); const atBottom = !logEl || logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 20;
+
+  view.innerHTML = `
+    ${warnings.map(w => `<div class="warn">${esc(w)}</div>`).join("")}
+    <div class="msg" id="msg"></div>
+    <div class="controls">
+      <button class="btn" onclick="startBot(false)" ${b.running ? "disabled" : ""}>Start dry run</button>
+      <button class="btn live" onclick="startBot(true)" ${b.running ? "disabled" : ""}>${b.demo_only ? "Start on DEMO account" : "Start LIVE"}</button>
+      <button class="btn stop" onclick="stopBot()" ${b.running ? "" : "disabled"}>Stop</button>
+      <span style="align-self:center;color:var(--muted)"><span class="dot ${m.dot}"></span> ${m.txt}${s ? " · last: " + esc(s.last_event) : ""}</span>
+    </div>
+    <div class="grid">${cards}</div>
+    <div class="row">
+      <div>
+        <div class="card" style="margin-bottom:16px"><h2>Open trades${tag}</h2>${positions}</div>
+        ${allCard}
+        ${history}
+        <div class="card"><h2>Log</h2><div class="log" id="log">${b.log.length ? b.log.map(esc).join("\n") : "No log yet."}</div></div>
+      </div>
+      <div class="card"><h2>Settings</h2><div id="settings" oninput="formDirty=true">${settingsInner}</div></div>
+    </div>`;
+  for (const [id, v] of Object.entries(typed)) { const el = document.getElementById(id); if (el) el.value = v; }
+  if (focused && document.getElementById(focused)) document.getElementById(focused).focus();
+  const newLog = document.getElementById("log"); if (atBottom) newLog.scrollTop = newLog.scrollHeight;
+  if (window._msg) { document.getElementById("msg").textContent = window._msg; }
+}
+
+function flash(t) { window._msg = t; window._force = true; const el = document.getElementById("msg"); if (el) el.textContent = t; setTimeout(() => { if (window._msg === t) window._msg = ""; }, 6000); }
+
+async function startBot(live) {
+  if (live && !confirm(`Start ${state[active].title} in LIVE mode?\n\nIt will place REAL trades on your account (Algo Trading must be on in MT5).\nRisk per trade: ${state[active].settings.risk_pct}%`)) return;
+  try { flash((await api("/api/start", {bot:active, live})).message); } catch (e) { flash("Error: " + e.message); }
+  setTimeout(refresh, 1500);
+}
+async function stopBot() {
+  try { flash((await api("/api/stop", {bot:active})).message); } catch (e) { flash("Error: " + e.message); }
+  refresh();
+}
+async function save() {
+  const settings = { risk_pct: +f_risk.value, max_daily_loss_pct: +f_dl.value, daily_target_usd: +f_tgt.value, equity_floor_usd: +f_floor.value };
+  try { flash((await api("/api/settings", {bot:active, settings})).message); formDirty = false; } catch (e) { flash("Error: " + e.message); }
+  refresh();
+}
+
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

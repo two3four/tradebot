@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tradebot - XAUUSD + BTC scalpers for MetaTrader 5</title>
+<style>
+  :root { --bg:#0e1117; --card:#161b22; --line:#2a313c; --text:#e6edf3; --mute:#8b949e; --green:#3fb950; --red:#f85149; --gold:#d29922; --blue:#58a6ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:980px; margin:0 auto; padding:48px 20px 80px; }
+  h1 { font-size:2.2rem; margin:0 0 6px; }
+  h2 { margin-top:48px; border-bottom:1px solid var(--line); padding-bottom:6px; }
+  .sub { color:var(--mute); margin:0 0 24px; font-size:1.1rem; }
+  .btns a { display:inline-block; margin:0 10px 10px 0; padding:10px 16px; border-radius:8px; background:var(--card); border:1px solid var(--line); color:var(--text); text-decoration:none; }
+  .btns a.main { background:#238636; border-color:#2ea043; }
+  .warn { background:#3b2e0a; border:1px solid #6b4f12; color:#f0d58a; padding:12px 16px; border-radius:8px; margin:24px 0; }
+  table { width:100%; border-collapse:collapse; margin-top:12px; font-size:.95rem; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mute); font-weight:600; }
+  .good { color:var(--green); font-weight:600; } .bad { color:var(--red); } .ok { color:var(--gold); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; margin-top:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .card h3 { margin:0 0 6px; font-size:1.05rem; }
+  .card p { margin:0; color:var(--mute); font-size:.95rem; }
+  code, pre { font-family:ui-monospace,Consolas,monospace; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; overflow:auto; }
+  a { color:var(--blue); }
+  footer { color:var(--mute); margin-top:56px; font-size:.9rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tradebot</h1>
+  <p class="sub">Gold (XAUUSD) and Bitcoin scalping bots for MetaTrader 5, written in Python, with a local dashboard and an MT5 chart indicator.</p>
+  <div class="btns">
+    <a class="main" href="https://github.com/two3four/tradebot">View the code on GitHub</a>
+    <a href="https://github.com/two3four/tradebot/archive/refs/heads/main.zip">Download ZIP</a>
+  </div>
+
+  <div class="warn"><b>Risk warning:</b> leveraged scalping can lose money fast. Every result below is from tests on past data or a demo account, which is not a promise of future results. Run it on a demo account first. Nothing here is financial advice.</div>
+
+  <h2>The bots</h2>
+  <table>
+    <tr><th>#</th><th>Bot</th><th>How it trades</th><th>Test result (0.01 lot)</th></tr>
+    <tr><td>6</td><td><b>BTC 1-min range</b></td><td>The previous 1-min candle pokes outside a 20-bar 2&sigma; band and this one closes back inside, with the right color and RSI 45/55. Stop 2&times;ATR, target 2R, breakeven at 0.5R, 30-min time stop, Binance heavy-order filter, up to 3 open.</td><td class="good">about +$12 to +$25/day<br><small>(2 weeks of ticks: promising, not proven)</small></td></tr>
+    <tr><td>1</td><td><b>Gold</b></td><td>M1 pullbacks in the direction of the H1 EMA 50/200 trend, ATR stop, 2R target.</td><td class="ok">about +$1 to +$6/day<br><small>(~100 days of M1 data)</small></td></tr>
+    <tr><td>2&ndash;4</td><td>BTC M5 bots</td><td>Trend pullback / looser pullback / band bounce with a fixed +$0.05 exit.</td><td class="bad">lose: the spread is bigger than the exit</td></tr>
+    <tr><td>5</td><td>BTC breakout</td><td>Strong breaks of the last hour's high/low.</td><td class="bad">lost in every setting tested</td></tr>
+  </table>
+
+  <h2>What's included</h2>
+  <div class="grid">
+    <div class="card"><h3>Live trading loop</h3><p><code>bot.py</code>: risk-based lot sizing, daily loss limit, equity floor, max open trades, spread filter, breakeven, time stop. It only touches its own trades (magic number).</p></div>
+    <div class="card"><h3>Local dashboard</h3><p><code>start_dashboard.bat</code> opens http://127.0.0.1:8765, with a tab per bot: start/stop, live P/L, settings, logs, and every trade on the MT5 account.</p></div>
+    <div class="card"><h3>MT5 indicator</h3><p><code>ScalperBots.mq5</code> draws the bot's bands, BUY/SELL arrows, a "setup forming" countdown and the bot's live status on the chart.</p></div>
+    <div class="card"><h3>Backtest + tuning</h3><p><code>backtest.py</code>, <code>tune.py</code> and tick-exact test scripts. Tune on the first part of the data, check on the unseen rest. Result tables are the <code>tune_*.csv</code> files.</p></div>
+  </div>
+
+  <h2>Quick start (Windows)</h2>
+  <pre>1. Install MetaTrader 5, log in (demo first), turn on Algo Trading
+2. pip install -r requirements.txt
+3. In each config_*.toml set allowed_login to your account number (0 = any)
+4. Double-click start_dashboard.bat, choose a bot, press Start</pre>
+
+  <footer>Personal project.Past and simulated performance does not guarantee future results.</footer>
+</main>
+</body>
+</html>

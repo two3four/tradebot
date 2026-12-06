@@ -1,0 +1,234 @@
+"""Local web dashboard for the gold and BTC bots.
+
+    python dashboard.py        # then open http://127.0.0.1:8765
+
+Starts/stops each bot as a background process, shows live status from the JSON file each bot
+writes, edits the main risk settings, and tails the logs. Only listens on 127.0.0.1 (this PC).
+"""
+from __future__ import annotations
+
+import atexit
+import json
+import re
+import subprocess
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PORT = 8765
+CENT = 100  # both configs are for the Exness cent account: 1 USD = 100 USC
+
+BOTS = {
+    "gold": {"title": "#1 Gold (XAUUSD)", "config": "config_cent.toml", "log": "bot.log", "status": "status_gold.json"},
+    "btc": {"title": "#2 Bitcoin (BTCUSD)", "config": "config_btc.toml", "log": "bot_btc.log", "status": "status_btc.json"},
+    "btc_active": {"title": "#3 Bitcoin - more trades", "config": "config_btc_active.toml",
+                   "log": "bot_btc_active.log", "status": "status_btc_active.json", "demo_only": True},
+    "btc_range": {"title": "#4 Bitcoin - range bounce", "config": "config_btc_range.toml",
+                  "log": "bot_btc_range.log", "status": "status_btc_range.json", "demo_only": True},
+    "btc_breakout": {"title": "#5 Bitcoin - breakout", "config": "config_btc_breakout.toml",
+                     "log": "bot_btc_breakout.log", "status": "status_btc_breakout.json", "demo_only": True},
+    "btc_seconds": {"title": "#6 Bitcoin - 1-min range (tuned)", "config": "config_btc_seconds.toml",
+                    "log": "bot_btc_seconds.log", "status": "status_btc_seconds.json", "demo_only": True},
+}
+SETTINGS = {  # dashboard field -> (config key, multiplier from dashboard units to config units)
+    "risk_pct": ("risk_per_trade_pct", 1),
+    "max_daily_loss_pct": ("max_daily_loss_pct", 1),
+    "daily_target_usd": ("daily_profit_target", CENT),
+    "equity_floor_usd": ("stop_if_equity_below", CENT),
+}
+procs: dict[str, subprocess.Popen] = {}
+
+
+# ---------------------------------------------------------------- config helpers
+def read_risk(cfg_path: Path) -> dict:
+    text = cfg_path.read_text(encoding="utf-8-sig")
+    out = {}
+    for field, (key, mult) in SETTINGS.items():
+        m = re.search(rf"^{key}\s*=\s*([0-9.]+)", text, re.M)
+        out[field] = round(float(m.group(1)) / mult, 4) if m else 0.0
+    return out
+
+
+def write_risk(cfg_path: Path, values: dict) -> None:
+    text = cfg_path.read_text(encoding="utf-8-sig")
+    for field, raw in values.items():
+        if field not in SETTINGS:
+            continue
+        key, mult = SETTINGS[field]
+        val = float(raw)
+        if val < 0 or (field == "risk_pct" and not 0 < val <= 20):
+            raise ValueError(f"{field} out of range")
+        num = f"{val * mult:g}"
+        if re.search(rf"^{key}\s*=", text, re.M):
+            text = re.sub(rf"^({key}\s*=\s*)[0-9.]+", rf"\g<1>{num}", text, count=1, flags=re.M)
+        else:  # add missing keys right after the risk-per-trade line
+            text = re.sub(r"^(risk_per_trade_pct\s*=.*)$", rf"\1\n{key} = {num}", text, count=1, flags=re.M)
+    cfg_path.write_text(text, encoding="utf-8")
+
+
+def tail(path: Path, n: int = 60) -> list[str]:
+    if not path.exists():
+        return []
+    with open(path, "rb") as f:
+        f.seek(0, 2)
+        size = f.tell()
+        f.seek(max(0, size - 20000))
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    return lines[-n:]
+
+
+# ---------------------------------------------------------------- bot processes
+def pid_alive(pid) -> bool:
+    """True if a process with this id is still running (Windows: OpenProcess + exit code check)."""
+    if not pid:
+        return False
+    if sys.platform != "win32":
+        try:
+            import os
+            os.kill(int(pid), 0)
+            return True
+        except OSError:
+            return False
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x1000, False, int(pid))          # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    code = ctypes.c_ulong()
+    ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+    k32.CloseHandle(h)
+    return bool(ok) and code.value == 259                # STILL_ACTIVE
+
+
+def kill_pid(pid) -> None:
+    import os, signal
+    os.kill(int(pid), signal.SIGTERM)                    # TerminateProcess on Windows
+
+
+def status_of(key: str) -> dict:
+    b = BOTS[key]
+    st_path = HERE / b["status"]
+    status = None
+    if st_path.exists():
+        try:
+            status = json.loads(st_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            status = None
+    age = time.time() - status["updated"] if status else None
+    p = procs.get(key)
+    managed = p is not None and p.poll() is None
+    m = re.search(r"^magic\s*=\s*(\d+)", (HERE / b["config"]).read_text(encoding="utf-8-sig"), re.M)
+    return {
+        "title": b["title"],
+        "magic": int(m.group(1)) if m else None,
+        "demo_only": b.get("demo_only", False),
+        "managed": managed,
+        # a bot started elsewhere (or before a dashboard restart) counts only if its process is really alive
+        "running": managed or (pid_alive(status.get("pid")) if status and status.get("pid")
+                               else age is not None and age < 20),
+        "status": status, "status_age": age,
+        "settings": read_risk(HERE / b["config"]),
+        "log": tail(HERE / b["log"]),
+    }
+
+
+def start(key: str, live: bool) -> str:
+    b = BOTS[key]
+    st = status_of(key)   # demo-only bots refuse real accounts themselves (bot.py exits)
+    if st["running"]:
+        return "already running"
+    cmd = [sys.executable, str(HERE / "bot.py"), "--config", b["config"], "--log", b["log"], "--status", b["status"]]
+    if not live:
+        cmd.append("--dry-run")
+    crash_log = open(HERE / b["log"].replace(".log", "_crash.log"), "a", encoding="utf-8")  # unexpected errors
+    procs[key] = subprocess.Popen(cmd, cwd=HERE, stdout=subprocess.DEVNULL, stderr=crash_log,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return "started " + ("LIVE" if live else "dry run")
+
+
+def stop(key: str) -> str:
+    p = procs.get(key)
+    if p is not None and p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(10)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    else:   # started elsewhere or before a dashboard restart: stop it by the process id it reports
+        st = status_of(key)["status"] or {}
+        pid = st.get("pid")
+        if not pid_alive(pid):
+            (HERE / BOTS[key]["status"]).unlink(missing_ok=True)
+            return "not running"
+        kill_pid(pid)
+    with open(HERE / BOTS[key]["log"], "a", encoding="utf-8") as f:   # leave a trace of who stopped it
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S") + ",000 INFO    dashboard: Stopped from the dashboard\n")
+    (HERE / BOTS[key]["status"]).unlink(missing_ok=True)
+    return "stopped (open trades keep their broker-side SL/TP)"
+
+
+@atexit.register
+def _stop_all() -> None:
+    for p in procs.values():
+        if p.poll() is None:
+            p.terminate()
+
+
+# ---------------------------------------------------------------- HTTP
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, code: int, body: bytes, ctype: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code: int = 200) -> None:
+        self._send(code, json.dumps(obj).encode(), "application/json")
+
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            self._send(200, (HERE / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/api/state":
+            self._json({k: status_of(k) for k in BOTS})
+        else:
+            self._send(404, b"not found", "text/plain")
+
+    def do_POST(self):
+        if self.headers.get("Origin") not in (None, f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
+            return self._json({"error": "forbidden origin"}, 403)   # block other websites from driving the bot
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            key = data.get("bot")
+            if key not in BOTS:
+                return self._json({"error": "unknown bot"}, 400)
+            if self.path == "/api/start":
+                msg = start(key, bool(data.get("live")))
+            elif self.path == "/api/stop":
+                msg = stop(key)
+            elif self.path == "/api/settings":
+                write_risk(HERE / BOTS[key]["config"], data.get("settings", {}))
+                msg = "saved - restart the bot to apply"
+            else:
+                return self._json({"error": "not found"}, 404)
+            self._json({"message": msg})
+        except Exception as e:  # report problems to the page instead of crashing the server
+            self._json({"error": str(e)}, 400)
+
+    def log_message(self, *args):  # keep the console quiet
+        pass
+
+
+def main() -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    print(f"Dashboard running at http://127.0.0.1:{PORT}  (close this window to stop it and its bots)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
