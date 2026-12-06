@@ -9,3 +9,6 @@ __pycache__/
 dashboard_auth.json
 github_token.txt
 github_sync_done.json
+keep_running.json
+autostart.log
+dashboard_crash.log

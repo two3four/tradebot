@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tradebot">
+<meta name="theme-color" content="#0e1117">
 <title>Tradebot control</title>
 <style>
   :root { --bg:#0e1117; --card:#161b22; --line:#2a313c; --text:#e6edf3; --mute:#8b949e; --green:#3fb950; --red:#f85149; --gold:#d29922; }
@@ -47,7 +54,7 @@
 
   <div id="login" class="card" style="display:none">
     <h2 style="margin-top:0;font-size:1.1rem">Enter your GitHub access key</h2>
-    <p class="muted">The fine-grained key for the private <b>tradebot-live</b> repo. It is kept only in this browser (nothing is sent anywhere except GitHub).</p>
+    <p class="muted">The fine-grained key for the private <b>tradebot-live</b> repo. It is kept only in this browser (nothing is sent anywhere except GitHub). Tip: open this in Chrome or Safari (not inside WhatsApp etc.) and use <b>Add to Home Screen</b> so you only enter it once.</p>
     <input id="tok" type="password" placeholder="github_pat_..." autocomplete="off">
     <p><button class="go" onclick="saveTok()">Connect</button></p>
     <p id="loginmsg" class="r"></p>
@@ -95,6 +102,7 @@ function saveTok() {
   tok = document.getElementById("tok").value.trim();
   if (!tok) return;
   localStorage.setItem("tb_token", tok);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   document.getElementById("tok").value = "";
   show(); poll();
 }

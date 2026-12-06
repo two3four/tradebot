@@ -39,6 +39,20 @@ SETTINGS = {  # dashboard field -> (config key, multiplier from dashboard units 
     "equity_floor_usd": ("stop_if_equity_below", CENT),
 }
 procs: dict[str, subprocess.Popen] = {}
+KEEP_FILE = HERE / "keep_running.json"      # bots to keep running (restarted after a crash or reboot)
+
+
+def keep_list() -> list[str]:
+    try:
+        return [k for k in json.loads(KEEP_FILE.read_text(encoding="utf-8")) if k in BOTS]
+    except (OSError, ValueError):
+        return []
+
+
+def set_keep(key: str, on: bool) -> None:
+    k = set(keep_list())
+    k.add(key) if on else k.discard(key)
+    KEEP_FILE.write_text(json.dumps(sorted(k)), encoding="utf-8")
 
 
 # ---------------------------------------------------------------- config helpers
@@ -145,10 +159,13 @@ def start(key: str, live: bool) -> str:
     crash_log = open(HERE / b["log"].replace(".log", "_crash.log"), "a", encoding="utf-8")  # unexpected errors
     procs[key] = subprocess.Popen(cmd, cwd=HERE, stdout=subprocess.DEVNULL, stderr=crash_log,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if live:
+        set_keep(key, True)
     return "started " + ("LIVE" if live else "dry run")
 
 
 def stop(key: str) -> str:
+    set_keep(key, False)                    # a deliberate stop: don't bring it back
     p = procs.get(key)
     if p is not None and p.poll() is None:
         p.terminate()
@@ -167,6 +184,20 @@ def stop(key: str) -> str:
         f.write(time.strftime("%Y-%m-%d %H:%M:%S") + ",000 INFO    dashboard: Stopped from the dashboard\n")
     (HERE / BOTS[key]["status"]).unlink(missing_ok=True)
     return "stopped (open trades keep their broker-side SL/TP)"
+
+
+def watchdog() -> None:
+    """Every 60 s: any bot on the keep list that isn't running gets started again (LIVE)."""
+    while True:
+        for key in keep_list():
+            try:
+                if not status_of(key)["running"]:
+                    msg = start(key, True)
+                    with open(HERE / BOTS[key]["log"], "a", encoding="utf-8") as f:
+                        f.write(time.strftime("%Y-%m-%d %H:%M:%S") + f",000 INFO    dashboard: watchdog restart -> {msg}\n")
+            except Exception as e:
+                print("watchdog:", e)
+        time.sleep(60)
 
 
 @atexit.register
@@ -324,8 +355,11 @@ def main() -> None:
         set_password(sys.argv[2]); print("password saved"); return
     if not AUTH_FILE.exists():
         print("No password set: run  python dashboard.py --set-password <password>"); return
-    import github_sync
+    import github_sync, threading
     print(github_sync.start_sync(HERE, status_of, start, stop, BOTS))
+    if keep_list():
+        print("keeping these bots running:", ", ".join(keep_list()))
+    threading.Thread(target=lambda: (time.sleep(30), watchdog()), daemon=True, name="watchdog").start()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"Dashboard running at http://127.0.0.1:{PORT}  (close this window to stop it and its bots)")
     try:

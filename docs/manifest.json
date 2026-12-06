@@ -1,0 +1,10 @@
+{
+  "name": "Tradebot control",
+  "short_name": "Tradebot",
+  "start_url": "control.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0e1117",
+  "theme_color": "#0e1117",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
