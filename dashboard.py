@@ -176,31 +176,129 @@ def _stop_all() -> None:
             p.terminate()
 
 
+# ---------------------------------------------------------------- login
+AUTH_FILE = HERE / "dashboard_auth.json"     # salted password hash - never committed (see .gitignore)
+SESSION_DAYS = 30
+sessions: dict[str, float] = {}             # token -> expiry
+fails: list[float] = []                     # times of recent wrong passwords (all clients together)
+MAX_FAILS, LOCK_SECONDS = 5, 15 * 60
+
+
+def set_password(pw: str) -> None:
+    import hashlib, os
+    salt = os.urandom(16)
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 200_000)
+    AUTH_FILE.write_text(json.dumps({"salt": salt.hex(), "hash": h.hex()}), encoding="utf-8")
+
+
+def check_password(pw: str) -> bool:
+    import hashlib, hmac
+    if not AUTH_FILE.exists():
+        return False
+    a = json.loads(AUTH_FILE.read_text(encoding="utf-8"))
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), bytes.fromhex(a["salt"]), 200_000)
+    return hmac.compare_digest(h.hex(), a["hash"])
+
+
+def locked_for() -> int:
+    now = time.time()
+    fails[:] = [t for t in fails if now - t < LOCK_SECONDS]
+    return int(LOCK_SECONDS - (now - fails[0])) if len(fails) >= MAX_FAILS else 0
+
+
+LOGIN_PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scalper Dashboard - sign in</title><style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0e1117;color:#e6edf3;font:16px system-ui,sans-serif}
+form{background:#161b22;border:1px solid #2a313c;border-radius:12px;padding:28px;width:300px}
+h1{font-size:1.2rem;margin:0 0 16px}input{width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid #2a313c;background:#0e1117;color:#e6edf3;font-size:1.1rem}
+button{margin-top:12px;width:100%;padding:12px;border:0;border-radius:8px;background:#238636;color:#fff;font-size:1rem}
+p{color:#f85149;min-height:1.2em;margin:10px 0 0;font-size:.9rem}</style></head><body>
+<form method="post" action="/login"><h1>Scalper Dashboard</h1>
+<input type="password" name="password" placeholder="Password" autofocus inputmode="numeric" autocomplete="current-password">
+<button type="submit">Sign in</button><p>%MSG%</p></form></body></html>"""
+
+
 # ---------------------------------------------------------------- HTTP
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, code: int, body: bytes, ctype: str) -> None:
+    def _send(self, code: int, body: bytes, ctype: str, headers: dict | None = None) -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Cache-Control", "no-store")
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
     def _json(self, obj, code: int = 200) -> None:
         self._send(code, json.dumps(obj).encode(), "application/json")
 
+    def _token(self) -> str | None:
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "sb_session":
+                return v
+        return None
+
+    def _authed(self) -> bool:
+        t = self._token()
+        exp = sessions.get(t) if t else None
+        if exp and exp > time.time():
+            return True
+        sessions.pop(t, None)
+        return False
+
+    def _login_page(self, msg: str = "", code: int = 200) -> None:
+        self._send(code, LOGIN_PAGE.replace("%MSG%", msg).encode(), "text/html; charset=utf-8")
+
+    def _same_origin(self) -> bool:
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True
+        host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or ""
+        return origin in (f"http://{host}", f"https://{host}")   # blocks other websites from driving the bots
+
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
+        path = self.path.split("?")[0]
+        if path == "/login":
+            return self._login_page()
+        if path == "/logout":
+            sessions.pop(self._token(), None)
+            return self._send(302, b"", "text/plain", {"Location": "/login", "Set-Cookie": "sb_session=; Max-Age=0; Path=/"})
+        if not self._authed():
+            if path.startswith("/api/"):
+                return self._json({"error": "sign in"}, 401)
+            return self._send(302, b"", "text/plain", {"Location": "/login"})
+        if path in ("/", "/index.html"):
             self._send(200, (HERE / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
-        elif self.path == "/api/state":
+        elif path == "/api/state":
             self._json({k: status_of(k) for k in BOTS})
         else:
             self._send(404, b"not found", "text/plain")
 
     def do_POST(self):
-        if self.headers.get("Origin") not in (None, f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
-            return self._json({"error": "forbidden origin"}, 403)   # block other websites from driving the bot
+        if not self._same_origin():
+            return self._json({"error": "forbidden origin"}, 403)
+        body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 100_000))
+        if self.path == "/login":
+            import secrets
+            from urllib.parse import parse_qs
+            wait = locked_for()
+            if wait:
+                return self._login_page(f"Too many wrong passwords. Try again in {wait // 60 + 1} min.", 429)
+            pw = (parse_qs(body.decode("utf-8", "replace")).get("password") or [""])[0]
+            if not check_password(pw):
+                fails.append(time.time())
+                return self._login_page("Wrong password.", 401)
+            fails.clear()
+            tok = secrets.token_urlsafe(32)
+            sessions[tok] = time.time() + SESSION_DAYS * 86400
+            secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") == "https") else ""
+            cookie = f"sb_session={tok}; Max-Age={SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Strict{secure}"
+            return self._send(302, b"", "text/plain", {"Location": "/", "Set-Cookie": cookie})
+        if not self._authed():
+            return self._json({"error": "sign in"}, 401)
         try:
-            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            data = json.loads(body or b"{}")
             key = data.get("bot")
             if key not in BOTS:
                 return self._json({"error": "unknown bot"}, 400)
@@ -222,6 +320,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    if len(sys.argv) > 2 and sys.argv[1] == "--set-password":
+        set_password(sys.argv[2]); print("password saved"); return
+    if not AUTH_FILE.exists():
+        print("No password set: run  python dashboard.py --set-password <password>"); return
+    import github_sync
+    print(github_sync.start_sync(HERE, status_of, start, stop, BOTS))
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"Dashboard running at http://127.0.0.1:{PORT}  (close this window to stop it and its bots)")
     try:

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tradebot control</title>
+<style>
+  :root { --bg:#0e1117; --card:#161b22; --line:#2a313c; --text:#e6edf3; --mute:#8b949e; --green:#3fb950; --red:#f85149; --gold:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:900px; margin:0 auto; padding:16px 14px 60px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  h1 { font-size:1.3rem; margin:0; }
+  .pill { padding:4px 10px; border-radius:20px; font-size:.85rem; border:1px solid var(--line); }
+  .on { color:var(--green); border-color:#2ea04366; } .off { color:var(--red); border-color:#f8514966; }
+  .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:14px 0; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .stat small { color:var(--mute); display:block; font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; }
+  .stat b { font-size:1.25rem; }
+  .bot { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .bot .top { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .bot h2 { font-size:1.05rem; margin:0; }
+  .ev { color:var(--mute); font-size:.9rem; margin:6px 0; word-break:break-word; }
+  .nums { display:flex; gap:16px; flex-wrap:wrap; font-size:.9rem; }
+  .pos { font-size:.85rem; margin-top:6px; color:var(--text); }
+  button { padding:9px 16px; border-radius:8px; border:1px solid var(--line); background:#21262d; color:var(--text); font-size:.95rem; cursor:pointer; }
+  button.go { background:#238636; border-color:#2ea043; } button.stop { background:#8b1d1d; border-color:#b62324; }
+  button:disabled { opacity:.4; }
+  .g { color:var(--green); } .r { color:var(--red); }
+  input { width:100%; padding:12px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); font-size:1rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:20px; }
+  .muted { color:var(--mute); font-size:.85rem; }
+  #msg { min-height:1.3em; margin:8px 0; }
+  details { margin-top:6px; } summary { cursor:pointer; color:var(--mute); font-size:.85rem; }
+  .hist { width:100%; border-collapse:collapse; font-size:.8rem; margin-top:6px; } .hist td { padding:4px 4px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  details { overflow-x:auto; }
+  pre { white-space:pre-wrap; font-size:.75rem; color:var(--mute); margin:6px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tradebot control</h1>
+    <span id="live" class="pill">connecting...</span>
+  </header>
+
+  <div id="login" class="card" style="display:none">
+    <h2 style="margin-top:0;font-size:1.1rem">Enter your GitHub access key</h2>
+    <p class="muted">The fine-grained key for the private <b>tradebot-live</b> repo. It is kept only in this browser (nothing is sent anywhere except GitHub).</p>
+    <input id="tok" type="password" placeholder="github_pat_..." autocomplete="off">
+    <p><button class="go" onclick="saveTok()">Connect</button></p>
+    <p id="loginmsg" class="r"></p>
+  </div>
+
+  <div id="app" style="display:none">
+    <div class="row">
+      <div class="stat"><small>Balance</small><b id="bal">-</b></div>
+      <div class="stat"><small>Equity</small><b id="eq">-</b></div>
+      <div class="stat"><small>Today, all bots</small><b id="today">-</b></div>
+      <div class="stat"><small>Open trades</small><b id="nopen">-</b></div>
+    </div>
+    <div id="msg" class="muted"></div>
+    <div id="bots"></div>
+    <div class="card">
+      <b>Recent commands</b>
+      <div id="cmds" class="muted" style="margin-top:6px">none yet</div>
+    </div>
+    <p class="muted" style="margin-top:20px">Status comes from the laptop every ~10 s; Start/Stop takes effect within ~5-15 s.
+      <a href="#" onclick="forget();return false" style="color:var(--mute)">Forget key on this device</a></p>
+  </div>
+</main>
+<script>
+const REPO = "two3four/tradebot-live";
+const API = `https://api.github.com/repos/${REPO}/contents/`;
+let tok = localStorage.getItem("tb_token") || "";
+let last = null;
+const pending = {};   // bot -> action sent, waiting for the laptop
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = v => v == null ? "-" : (v < 0 ? "-$" : "$") + Math.abs(v).toFixed(2);
+const cls = v => v > 0 ? "g" : v < 0 ? "r" : "";
+const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), c => c.charCodeAt(0)));
+const b64enc = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+
+async function gh(method, name, body) {
+  const r = await fetch(API + name, { method, cache: "no-store", headers: {
+      "Authorization": `Bearer ${tok}`, "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+    body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { forget("That key was refused by GitHub."); throw new Error("bad key"); }
+  return r;
+}
+
+function saveTok() {
+  tok = document.getElementById("tok").value.trim();
+  if (!tok) return;
+  localStorage.setItem("tb_token", tok);
+  document.getElementById("tok").value = "";
+  show(); poll();
+}
+function forget(why) {
+  localStorage.removeItem("tb_token"); tok = "";
+  document.getElementById("loginmsg").textContent = why || "";
+  show();
+}
+function show() {
+  document.getElementById("login").style.display = tok ? "none" : "block";
+  document.getElementById("app").style.display = tok ? "block" : "none";
+}
+
+async function poll() {
+  if (!tok) return;
+  try {
+    const r = await gh("GET", "status.json");
+    if (r.status === 404) { setLive(false, "waiting for the laptop's first upload"); return; }
+    if (r.status === 403) { setLive(false, "GitHub rate limit - slowing down"); return; }
+    const j = await r.json();
+    last = JSON.parse(b64dec(j.content));
+    render();
+  } catch (e) { if (tok) setLive(false, "can't reach GitHub"); }
+}
+
+function setLive(ok, text) {
+  const el = document.getElementById("live");
+  el.className = "pill " + (ok ? "on" : "off");
+  el.textContent = text;
+}
+
+function pill() {
+  const age = Math.round(Date.now() / 1000 - last.updated), fresh = age < 120;
+  setLive(fresh, fresh ? `laptop online · updated ${age}s ago` : `LAPTOP OFFLINE · last update ${last.updated_text}`);
+}
+
+function render() {
+  const s = last; if (!s) return;
+  pill();
+  document.getElementById("bal").textContent = money(s.balance);
+  document.getElementById("eq").textContent = money(s.equity);
+  const bots = s.bots || {};
+  const today = Object.values(bots).reduce((a, b) => a + (b.today_closed_pnl || 0), 0);
+  const t = document.getElementById("today"); t.textContent = money(today); t.className = cls(today);
+  document.getElementById("nopen").textContent = (s.account_positions || []).length;
+  document.getElementById("msg").textContent = s.sync_error || "";
+
+  const done = s.commands_done || [];
+  for (const k of Object.keys(pending)) if (done.some(d => d.id === pending[k].id)) delete pending[k];
+
+  const openNow = new Set([...document.querySelectorAll("details[open]")].map(d => d.dataset.k));
+  document.getElementById("bots").innerHTML = Object.entries(bots).map(([k, b]) => {
+    const p = pending[k];
+    const state = p ? `<span class="pill">${esc(p.action)} sent...</span>`
+                    : `<span class="pill ${b.running ? "on" : "off"}">${b.running ? "LIVE" : "Stopped"}</span>`;
+    const pos = (b.positions || []).map(x =>
+      `<div class="pos">${esc(x.side)} ${esc(x.lots)} @ ${esc(x.open)} · SL ${esc(x.sl)} · TP ${esc(x.tp)} · <span class="${cls(x.profit)}">${money(x.profit)}</span></div>`).join("");
+    return `<div class="bot">
+      <div class="top"><h2>${esc(b.title)}</h2>${state}</div>
+      <div class="ev">${esc(b.running ? (b.last_event || "") : "not running")}</div>
+      <div class="nums"><span>Today <b class="${cls(b.today_closed_pnl)}">${money(b.today_closed_pnl)}</b></span>
+        <span>Trades <b>${esc(b.today_entries ?? "-")}</b></span>
+        <span>Open P/L <b class="${cls(b.floating_pnl)}">${money(b.floating_pnl)}</b></span></div>
+      ${pos}
+      <div style="margin-top:10px;display:flex;gap:8px">
+        <button class="go" ${b.running || p ? "disabled" : ""} onclick="cmd('${esc(k)}','start')">Start${b.demo_only ? " (demo)" : ""}</button>
+        <button class="stop" ${!b.running || p ? "disabled" : ""} onclick="cmd('${esc(k)}','stop')">Stop</button>
+      </div>
+      <div class="nums" style="margin-top:8px"><span class="muted">7 days: <b class="${cls(b.week_pnl)}">${money(b.week_pnl)}</b> · ${esc(b.week_trades ?? 0)} trades · ${esc(b.week_wins ?? 0)} wins</span></div>
+      <details data-k="h-${esc(k)}"><summary>trade history (last ${(b.history || []).length})</summary>${(b.history || []).length ? `<table class="hist">${(b.history || []).slice().reverse().map(x =>
+        `<tr><td>${new Date(x.time * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"})}</td><td>${esc(x.side)}</td><td>${esc(x.open)} → ${esc(x.close)}</td><td>${esc(x.why)}</td><td class="${cls(x.profit)}">${money(x.profit)}</td></tr>`).join("")}</table>` : `<div class="muted">no closed trades in 7 days</div>`}</details>
+      <details data-k="l-${esc(k)}"><summary>log</summary><pre>${esc((b.log || []).join("\n"))}</pre></details>
+    </div>`;
+  }).join("");
+  document.querySelectorAll("details[data-k]").forEach(d => { if (openNow.has(d.dataset.k)) d.open = true; });
+
+  document.getElementById("cmds").innerHTML = done.length ? done.slice().reverse().slice(0, 8).map(d =>
+    `${new Date(d.time * 1000).toLocaleTimeString()} · ${esc(d.action)} ${esc((bots[d.bot] || {}).title || d.bot)} → ${esc(d.result)}`).join("<br>") : "none yet";
+}
+
+async function cmd(bot, action) {
+  const title = ((last.bots || {})[bot] || {}).title || bot;
+  if (!confirm(`${action === "start" ? "Start" : "Stop"} ${title}?` + (action === "start" ? "\n\nIt will place trades on the MT5 account." : ""))) return;
+  const c = { id: Date.now() + "-" + Math.random().toString(36).slice(2, 8), bot, action, time: Date.now() };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const r = await gh("GET", "commands.json");
+    let list = [], sha;
+    if (r.status === 200) { const j = await r.json(); sha = j.sha; try { list = JSON.parse(b64dec(j.content)).commands || []; } catch (e) {} }
+    list = list.concat([c]).slice(-30);
+    const put = await gh("PUT", "commands.json", { message: `${action} ${bot}`, content: b64enc(JSON.stringify({ commands: list })), ...(sha ? { sha } : {}) });
+    if (put.ok) { pending[bot] = c; render(); return; }
+    if (put.status !== 409 && put.status !== 422) { alert(`GitHub refused the command (HTTP ${put.status}). Does the key have Contents: read and write?`); return; }
+  }
+  alert("Couldn't send the command - try again.");
+}
+
+show();
+poll();
+setInterval(poll, 5000);
+setInterval(() => last && pill(), 1000);   // keep the "updated Xs ago" ticking
+</script>
+</body>
+</html>

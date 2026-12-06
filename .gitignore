@@ -6,3 +6,6 @@ data/
 .claude/
 __pycache__/
 *.pyc
+dashboard_auth.json
+github_token.txt
+github_sync_done.json
