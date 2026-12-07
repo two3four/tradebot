@@ -1,233 +1,443 @@
 //+------------------------------------------------------------------+
-//| ScalperBots.mq5 - draws what the Python scalper bots see          |
+//| ScalperBots.mq5 v3 - draws what gold bots #7 and #8 see           |
 //|                                                                  |
-//|  1-min range bot (use on a BTCUSDm M1 chart):                     |
-//|    bands calculated exactly like the bot (20 bars, 2 std, sample)  |
-//|    green arrow = BUY signal, red arrow = SELL signal (the bot      |
-//|    trades at the NEXT candle's open, if its risk checks and the    |
-//|    Binance heavy-order filter allow it)                            |
-//|    top-left: setup forming now + the bot's own live status         |
-//|  Entry EMAs 9 / 21, trend EMAs 50 / 200 (trend timeframe),        |
-//|  breakout channel, and the trend the trend bots see.              |
+//|  Put it on an XAUUSDc (or XAUUSDm) chart, best on M1 or M5.       |
 //|                                                                  |
-//| Display only - it never trades. Bot trades appear on the chart    |
-//| through MT5 itself (Show trade history).                          |
+//|  #7 GOLD FADE BIG CANDLE (1-minute candles, 12:00-18:00 UTC)      |
+//|     a 1-min candle body >= 2 x ATR -> bot trades AGAINST it       |
+//|     green arrow = #7 BUY, red arrow = #7 SELL                      |
+//|  #8 GOLD INSIDE-BAR BREAK (5-minute candles, all day Mon-Fri)     |
+//|     5-min candle inside the one before -> trade the break of the  |
+//|     mother candle's high / low                                    |
+//|     blue arrow = #8 BUY, orange arrow = #8 SELL                   |
+//|     dashed lines = #8 break levels while an inside bar is ready   |
+//|  Top-left: what each bot is waiting for now + its live status.    |
+//|  Number above the current candle = ATR (yellow = #7-size spike).  |
+//|  Top-right: ATR + the exact close each bot needs on this candle;  |
+//|     dotted red/green lines (M1) = #7 SELL above / BUY below.     |
+//|  #8 live box = previous 5-min candle's range over the forming one: |
+//|     blue = still inside (inside bar forming), red = broke out.     |
+//|  Times are MT5 server time (Exness server = UTC).                 |
+//|                                                                  |
+//| Display only - it never trades. The bots trade at the NEXT        |
+//| candle after an arrow, if their risk checks allow it.             |
 //+------------------------------------------------------------------+
 #property copyright "Scalper bots"
-#property version   "2.00"
+#property version   "3.40"
 #property indicator_chart_window
-#property indicator_buffers 11
-#property indicator_plots   11
+#property indicator_buffers 6
+#property indicator_plots   6
 
-#property indicator_label1  "Entry EMA fast"
-#property indicator_type1   DRAW_LINE
-#property indicator_color1  clrGold
-#property indicator_label2  "Entry EMA slow"
-#property indicator_type2   DRAW_LINE
-#property indicator_color2  clrDarkOrange
-#property indicator_label3  "Trend EMA fast (HTF)"
-#property indicator_type3   DRAW_LINE
-#property indicator_color3  clrDodgerBlue
-#property indicator_width3  2
-#property indicator_label4  "Trend EMA slow (HTF)"
-#property indicator_type4   DRAW_LINE
-#property indicator_color4  clrMagenta
-#property indicator_width4  2
-#property indicator_label5  "Range top (bot band)"
+#property indicator_label1  "#7 fade BUY"
+#property indicator_type1   DRAW_ARROW
+#property indicator_color1  C'0,230,118'
+#property indicator_width1  3
+#property indicator_label2  "#7 fade SELL"
+#property indicator_type2   DRAW_ARROW
+#property indicator_color2  C'255,82,82'
+#property indicator_width2  3
+#property indicator_label3  "#8 inside-bar BUY"
+#property indicator_type3   DRAW_ARROW
+#property indicator_color3  C'41,182,246'
+#property indicator_width3  3
+#property indicator_label4  "#8 inside-bar SELL"
+#property indicator_type4   DRAW_ARROW
+#property indicator_color4  C'255,167,38'
+#property indicator_width4  3
+#property indicator_label5  "#8 BUY above (mother high)"
 #property indicator_type5   DRAW_LINE
-#property indicator_color5  clrSilver
-#property indicator_style5  STYLE_DOT
-#property indicator_label6  "Range middle"
+#property indicator_color5  C'41,182,246'
+#property indicator_style5  STYLE_DASH
+#property indicator_label6  "#8 SELL below (mother low)"
 #property indicator_type6   DRAW_LINE
-#property indicator_color6  clrDimGray
-#property indicator_style6  STYLE_DOT
-#property indicator_label7  "Range bottom (bot band)"
-#property indicator_type7   DRAW_LINE
-#property indicator_color7  clrSilver
-#property indicator_style7  STYLE_DOT
-#property indicator_label8  "Breakout high"
-#property indicator_type8   DRAW_LINE
-#property indicator_color8  clrLimeGreen
-#property indicator_style8  STYLE_DASH
-#property indicator_label9  "Breakout low"
-#property indicator_type9   DRAW_LINE
-#property indicator_color9  clrTomato
-#property indicator_style9  STYLE_DASH
-#property indicator_label10 "1-min range bot BUY signal"
-#property indicator_type10  DRAW_ARROW
-#property indicator_color10 clrLime
-#property indicator_width10 3
-#property indicator_label11 "1-min range bot SELL signal"
-#property indicator_type11  DRAW_ARROW
-#property indicator_color11 clrRed
-#property indicator_width11 3
+#property indicator_color6  C'255,167,38'
+#property indicator_style6  STYLE_DASH
 
-input group "1-min range bot signals"
-input bool            ShowRangeSignals = true;
-input int             BandsPeriod    = 20;
-input double          BandsDev       = 2.0;
-input int             RsiPeriod      = 14;
-input double          RsiBuyBelow    = 45;
-input double          RsiSellAbove   = 55;
-input long            BotMagic       = 20261211;     // which bot's live status to show
-input group "Trend pullback bots"
-input bool            ShowEntryEMAs  = true;
-input int             EntryEmaFast   = 9;
-input int             EntryEmaSlow   = 21;
-input bool            ShowTrendEMAs  = true;
-input ENUM_TIMEFRAMES TrendTF        = PERIOD_H1;
-input int             TrendEmaFast   = 50;
-input int             TrendEmaSlow   = 200;
+input group "#7 Gold fade big candle (M1)"
+input bool   Show7        = true;
+input double BigCandleAtr = 2.0;      // body must be >= this x previous ATR
+input double Sl7Atr       = 3.0;      // stop = 3 x ATR
+input double Rr7          = 2.0;      // target = 2 x stop
+input int    Start7Hour   = 12;       // trading hours (server time = UTC)
+input int    End7Hour     = 18;
+input long   Magic7       = 20261212;
+input group "#8 Gold inside-bar break (M5)"
+input bool   Show8        = true;
+input double Sl8Atr       = 2.0;      // stop = 2 x ATR (then breakeven at +1R, trail 2.5 x ATR)
+input bool   Show8Live    = true;     // live box: is THIS 5-min candle still inside the previous one?
+input long   Magic8       = 20261213;
 input group "Other"
-input bool            ShowBands      = true;
-input bool            ShowBreakout   = true;
-input int             BreakoutBars   = 12;
-input int             MaxBars        = 3000;        // bars to draw (keeps it fast)
+input int    AtrPeriod    = 14;
+input int    MaxBars      = 3000;     // chart bars to draw (keeps it fast)
+input bool   TradingViewLook = true;  // dark TradingView-style colours for this chart
+input bool   ShowAtrLabels = true;    // ATR value above each candle (chart timeframe: M1 = #7's ATR, M5 = #8's)
+input int    AtrLabelBars  = 1;       // 1 = only the current candle (raise it to label older candles too)
+input int    AtrLabelSize  = 7;       // font size
+input bool   ShowTargets   = true;    // top-right panel: ATR + exact prices each bot needs, and #7 trigger lines on M1
 
-double bEF[], bES[], bTF[], bTS[], bBU[], bBM[], bBL[], bHH[], bLL[], bBuy[], bSell[];
-int hEF, hES, hTF, hTS;
+double b7B[], b7S[], b8B[], b8S[], b8H[], b8L[];
+
+// TradingView dark theme: background #131722, candles #26A69A / #EF5350, faint grid, grey text
+void ApplyTradingViewLook()
+{
+   long id = ChartID();
+   color bg = C'19,23,34', fg = C'178,181,190', grid = C'36,40,52', up = C'38,166,154', dn = C'239,83,80';
+   ChartSetInteger(id, CHART_MODE, CHART_CANDLES);
+   ChartSetInteger(id, CHART_COLOR_BACKGROUND, bg);
+   ChartSetInteger(id, CHART_COLOR_FOREGROUND, fg);
+   ChartSetInteger(id, CHART_COLOR_GRID, grid);
+   ChartSetInteger(id, CHART_COLOR_CHART_UP, up);
+   ChartSetInteger(id, CHART_COLOR_CHART_DOWN, dn);
+   ChartSetInteger(id, CHART_COLOR_CANDLE_BULL, up);
+   ChartSetInteger(id, CHART_COLOR_CANDLE_BEAR, dn);
+   ChartSetInteger(id, CHART_COLOR_CHART_LINE, fg);
+   ChartSetInteger(id, CHART_COLOR_VOLUME, C'60,66,82');
+   ChartSetInteger(id, CHART_COLOR_BID, C'120,123,134');
+   ChartSetInteger(id, CHART_COLOR_ASK, C'120,123,134');
+   ChartSetInteger(id, CHART_COLOR_LAST, C'120,123,134');
+   ChartSetInteger(id, CHART_COLOR_STOP_LEVEL, dn);
+   ChartSetInteger(id, CHART_SHOW_GRID, true);
+   ChartSetInteger(id, CHART_SHOW_VOLUMES, CHART_VOLUME_HIDE);
+   ChartSetInteger(id, CHART_SHOW_PERIOD_SEP, false);
+   ChartSetInteger(id, CHART_SHOW_ASK_LINE, false);
+   ChartSetInteger(id, CHART_SHOW_BID_LINE, true);
+   ChartSetInteger(id, CHART_SHOW_OHLC, true);
+   ChartSetInteger(id, CHART_SHIFT, true);
+   ChartSetInteger(id, CHART_AUTOSCROLL, true);
+   ChartSetInteger(id, CHART_SCALE, 3);
+   ChartRedraw(id);
+}
 
 int OnInit()
 {
-   SetIndexBuffer(0, bEF); SetIndexBuffer(1, bES); SetIndexBuffer(2, bTF); SetIndexBuffer(3, bTS);
-   SetIndexBuffer(4, bBU); SetIndexBuffer(5, bBM); SetIndexBuffer(6, bBL);
-   SetIndexBuffer(7, bHH); SetIndexBuffer(8, bLL); SetIndexBuffer(9, bBuy); SetIndexBuffer(10, bSell);
-   for(int i = 0; i < 11; i++) PlotIndexSetDouble(i, PLOT_EMPTY_VALUE, EMPTY_VALUE);
-   PlotIndexSetInteger(9, PLOT_ARROW, 233);    // up arrow
-   PlotIndexSetInteger(10, PLOT_ARROW, 234);   // down arrow
-   PlotIndexSetInteger(9, PLOT_ARROW_SHIFT, 15);
-   PlotIndexSetInteger(10, PLOT_ARROW_SHIFT, -15);
-   bool show[11] = {ShowEntryEMAs, ShowEntryEMAs, ShowTrendEMAs, ShowTrendEMAs, ShowBands, ShowBands, ShowBands,
-                    ShowBreakout, ShowBreakout, ShowRangeSignals, ShowRangeSignals};
-   for(int i = 0; i < 11; i++) if(!show[i]) PlotIndexSetInteger(i, PLOT_DRAW_TYPE, DRAW_NONE);
-
-   hEF = iMA(_Symbol, _Period, EntryEmaFast, 0, MODE_EMA, PRICE_CLOSE);
-   hES = iMA(_Symbol, _Period, EntryEmaSlow, 0, MODE_EMA, PRICE_CLOSE);
-   hTF = iMA(_Symbol, TrendTF, TrendEmaFast, 0, MODE_EMA, PRICE_CLOSE);
-   hTS = iMA(_Symbol, TrendTF, TrendEmaSlow, 0, MODE_EMA, PRICE_CLOSE);
-   if(hEF == INVALID_HANDLE || hES == INVALID_HANDLE || hTF == INVALID_HANDLE || hTS == INVALID_HANDLE)
-      return INIT_FAILED;
-   IndicatorSetString(INDICATOR_SHORTNAME, "ScalperBots");
-   EventSetTimer(2);                               // refresh the bot status even without new ticks
+   if(TradingViewLook) ApplyTradingViewLook();
+   SetIndexBuffer(0, b7B); SetIndexBuffer(1, b7S); SetIndexBuffer(2, b8B);
+   SetIndexBuffer(3, b8S); SetIndexBuffer(4, b8H); SetIndexBuffer(5, b8L);
+   for(int i = 0; i < 6; i++) PlotIndexSetDouble(i, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+   PlotIndexSetInteger(0, PLOT_ARROW, 233); PlotIndexSetInteger(1, PLOT_ARROW, 234);
+   PlotIndexSetInteger(2, PLOT_ARROW, 241); PlotIndexSetInteger(3, PLOT_ARROW, 242);
+   PlotIndexSetInteger(0, PLOT_ARROW_SHIFT, 15);  PlotIndexSetInteger(1, PLOT_ARROW_SHIFT, -15);
+   PlotIndexSetInteger(2, PLOT_ARROW_SHIFT, 30);  PlotIndexSetInteger(3, PLOT_ARROW_SHIFT, -30);
+   if(!Show7) { PlotIndexSetInteger(0, PLOT_DRAW_TYPE, DRAW_NONE); PlotIndexSetInteger(1, PLOT_DRAW_TYPE, DRAW_NONE); }
+   if(!Show8) for(int i = 2; i < 6; i++) PlotIndexSetInteger(i, PLOT_DRAW_TYPE, DRAW_NONE);
+   IndicatorSetString(INDICATOR_SHORTNAME, "ScalperBots #7 #8");
+   EventSetTimer(2);                               // refresh the panel even without new ticks
    return INIT_SUCCEEDED;
 }
 
-void OnDeinit(const int reason) { EventKillTimer(); Comment(""); }
+void OnDeinit(const int reason) { EventKillTimer(); Comment(""); ObjectsDeleteAll(0, ATR_PFX); ObjectsDeleteAll(0, "SB8live"); ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); }
 
-string g_label = "";
-void OnTimer() { Comment(g_label + "\n" + BotStatus()); }
-
-string BotStatus()
+// ---- #8 live: box = previous 5-min candle's high-low, drawn over the forming 5-min candle ----
+// blue box = still inside (could become an inside bar), red box = already broke out (not an inside bar this time)
+string Live8(const MqlRates &prv, const MqlRates &cur, datetime now)
 {
-   string name = "ScalperBots_" + IntegerToString(BotMagic) + ".txt";
-   int h = FileOpen(name, FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE);
-   if(h == INVALID_HANDLE) return "1-min range bot: no status yet (is the bot running on this PC?)";
+   double ph = prv.high, pl = prv.low, rng = ph - pl;
+   bool inside = cur.high <= ph && cur.low >= pl;
+   int left = (int)(cur.time + 300 - now);
+   color fill = inside ? C'24,52,84' : C'84,30,34', edge = inside ? C'41,182,246' : C'255,82,82';
+   string b = "SB8live_box", t = "SB8live_txt";
+   if(ObjectFind(0, b) < 0)
+   {
+      ObjectCreate(0, b, OBJ_RECTANGLE, 0, 0, 0, 0, 0);
+      ObjectSetInteger(0, b, OBJPROP_FILL, true); ObjectSetInteger(0, b, OBJPROP_BACK, true);
+      ObjectSetInteger(0, b, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, b, OBJPROP_HIDDEN, true);
+      ObjectCreate(0, t, OBJ_TEXT, 0, 0, 0);
+      ObjectSetInteger(0, t, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER); ObjectSetInteger(0, t, OBJPROP_FONTSIZE, 8);
+      ObjectSetString(0, t, OBJPROP_FONT, "Arial");
+      ObjectSetInteger(0, t, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, t, OBJPROP_HIDDEN, true);
+   }
+   ObjectMove(0, b, 0, prv.time, ph); ObjectMove(0, b, 1, cur.time + 300, pl);
+   ObjectSetInteger(0, b, OBJPROP_COLOR, fill);
+   double used = rng > 0 ? (cur.high - cur.low) / rng * 100 : 0;
+   string txt = inside ? StringFormat("#8 inside %.0f%%  |  room up %.2f  down %.2f  |  %ds", used, ph - cur.high, cur.low - pl, left)
+                       : StringFormat("#8 broke %s  |  not an inside bar  |  %ds", cur.high > ph ? "ABOVE" : "BELOW", left);
+   ObjectMove(0, t, 0, prv.time, ph); ObjectSetString(0, t, OBJPROP_TEXT, txt); ObjectSetInteger(0, t, OBJPROP_COLOR, edge);
+   if(!inside)
+      return StringFormat("#8 LIVE: this 5-min candle broke %s the previous one (%.2f-%.2f) - it will NOT be an inside bar; new check in %ds",
+                          cur.high > ph ? "ABOVE" : "BELOW", pl, ph, left);
+   return StringFormat("#8 LIVE: this 5-min candle is INSIDE the previous one (%.2f-%.2f), using %.0f%% of it - room %.2f up / %.2f down. "
+                       "If it closes still inside (in %ds) -> INSIDE BAR READY", pl, ph, used, ph - cur.high, cur.low - pl, left);
+}
+
+// ---- ATR number above each recent candle (same ATR formula as the bots, on the chart timeframe) ----
+// grey = normal; yellow = on an M1 chart this candle's body is >= 2x the previous ATR (a #7-size spike)
+const string ATR_PFX = "SBatr_";
+void DrawAtrLabels(int rates_total, const datetime &time[], const double &open[], const double &high[],
+                   const double &low[], const double &close[])
+{
+   int start = MathMax(0, rates_total - 1500), from = MathMax(start + 3 * AtrPeriod, rates_total - AtrLabelBars);
+   double a = 1.0 / AtrPeriod, at = 0, prev = 0;
+   for(int i = start; i < rates_total; i++)
+   {
+      double tr = high[i] - low[i];
+      if(i > start) tr = MathMax(tr, MathMax(MathAbs(high[i] - close[i - 1]), MathAbs(low[i] - close[i - 1])));
+      prev = at;
+      at = i == start ? tr : a * tr + (1 - a) * at;
+      if(i < from) continue;
+      string n = ATR_PFX + IntegerToString((long)time[i]);
+      if(ObjectFind(0, n) < 0)
+      {
+         ObjectCreate(0, n, OBJ_TEXT, 0, time[i], high[i]);
+         ObjectSetInteger(0, n, OBJPROP_ANCHOR, ANCHOR_LOWER);
+         ObjectSetInteger(0, n, OBJPROP_FONTSIZE, AtrLabelSize);
+         ObjectSetString(0, n, OBJPROP_FONT, "Arial");
+         ObjectSetInteger(0, n, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, n, OBJPROP_HIDDEN, true);
+      }
+      bool spike = _Period == PERIOD_M1 && prev > 0 && MathAbs(close[i] - open[i]) >= BigCandleAtr * prev;
+      ObjectSetDouble(0, n, OBJPROP_PRICE, high[i]);
+      ObjectSetString(0, n, OBJPROP_TEXT, DoubleToString(at, 2));
+      ObjectSetInteger(0, n, OBJPROP_COLOR, spike ? C'255,214,0' : C'120,123,134');
+   }
+   // remove labels that scrolled out of the last AtrLabelBars candles
+   for(int k = ObjectsTotal(0, 0, OBJ_TEXT) - 1; k >= 0; k--)
+   {
+      string n = ObjectName(0, k, 0, OBJ_TEXT);
+      if(StringFind(n, ATR_PFX) == 0 && (datetime)StringToInteger(StringSubstr(n, StringLen(ATR_PFX))) < time[from])
+         ObjectDelete(0, n);
+   }
+}
+
+string g_panel = "";
+void OnTimer() { Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8)); }
+
+string BotStatus(string name, long magic)
+{
+   string f = "ScalperBots_" + IntegerToString(magic) + ".txt";
+   int h = FileOpen(f, FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE);
+   if(h == INVALID_HANDLE) return "\n" + name + " bot: no status yet (is it running on this PC?)";
    string s = FileReadString(h);
    FileClose(h);
-   return "1-min range bot: " + s;
+   return "\n" + name + " bot live: " + s;
 }
 
-bool Fill(int handle, double &dst[], int from, int count)
+// ATR exactly like the bots: true range smoothed with alpha = 1/n (pandas ewm, adjust=False)
+void Atr(const MqlRates &r[], int n, double &atr[])
 {
-   double tmp[];
-   if(CopyBuffer(handle, 0, 0, count, tmp) != count) return false;
-   for(int i = 0; i < count; i++) dst[from + i] = tmp[i];
-   return true;
+   ArrayResize(atr, n);
+   double a = 1.0 / AtrPeriod;
+   for(int k = 0; k < n; k++)
+   {
+      double tr = r[k].high - r[k].low;
+      if(k > 0) tr = MathMax(tr, MathMax(MathAbs(r[k].high - r[k - 1].close), MathAbs(r[k].low - r[k - 1].close)));
+      atr[k] = k == 0 ? tr : a * tr + (1 - a) * atr[k - 1];
+   }
 }
 
+bool Weekday(datetime t) { MqlDateTime d; TimeToStruct(t, d); return d.day_of_week >= 1 && d.day_of_week <= 5; }
+bool In7Hours(datetime t)
+{
+   MqlDateTime d; TimeToStruct(t, d);
+   return Weekday(t) && d.hour >= Start7Hour && d.hour < End7Hour;
+}
+
+// chart bar index (oldest = 0) that contains time t, or -1
+int ChartIndex(datetime t, int rates_total)
+{
+   int sh = iBarShift(_Symbol, _Period, t, false);
+   return sh < 0 ? -1 : rates_total - 1 - sh;
+}
+
+int Load(ENUM_TIMEFRAMES tf, int chart_bars, MqlRates &r[])
+{
+   int want = (int)MathMin(30000, (double)chart_bars * PeriodSeconds() / PeriodSeconds(tf) + 200);
+   ArraySetAsSeries(r, false);
+   return CopyRates(_Symbol, tf, 0, want, r);
+}
+
+datetime g_last = 0;
 int OnCalculate(const int rates_total, const int prev_calculated, const datetime &time[],
                 const double &open[], const double &high[], const double &low[], const double &close[],
                 const long &tick_volume[], const long &volume[], const int &spread[])
 {
-   if(rates_total < BandsPeriod + 50) return 0;
-   if(BarsCalculated(hEF) < rates_total || BarsCalculated(hES) < rates_total) return prev_calculated;
-   int first = MathMax(1, rates_total - MaxBars);
-   for(int i = 0; i < first; i++)
-   { bEF[i]=bES[i]=bTF[i]=bTS[i]=bBU[i]=bBM[i]=bBL[i]=bHH[i]=bLL[i]=bBuy[i]=bSell[i]=EMPTY_VALUE; }
-   int count = rates_total - first;
-   if(!Fill(hEF, bEF, first, count) || !Fill(hES, bES, first, count)) return prev_calculated;
+   if(rates_total < 50) return 0;
+   int first = MathMax(0, rates_total - MaxBars);
+   MqlRates m1[], m5[];
+   int n1 = Load(PERIOD_M1, rates_total - first, m1), n5 = Load(PERIOD_M5, rates_total - first, m5);
+   if(n1 < 60 || n5 < 60) return 0;                // history still loading
+   double a1[], a5[];
+   Atr(m1, n1, a1); Atr(m5, n5, a5);
 
-   // ---- bands exactly like the bot: rolling mean and SAMPLE std (n-1) of closes ----
-   for(int i = first; i < rates_total; i++)
+   // ---- arrows: recalculated when a new 1-minute candle starts ----
+   if(prev_calculated == 0 || m1[n1 - 1].time != g_last)
    {
-      bBU[i] = bBM[i] = bBL[i] = EMPTY_VALUE;
-      if(i < BandsPeriod - 1) continue;
-      double s = 0, s2 = 0;
-      for(int k = i - BandsPeriod + 1; k <= i; k++) { s += close[k]; s2 += close[k] * close[k]; }
-      double m = s / BandsPeriod;
-      double var = (s2 - BandsPeriod * m * m) / (BandsPeriod - 1);
-      double sd = var > 0 ? MathSqrt(var) : 0;
-      bBM[i] = m; bBU[i] = m + BandsDev * sd; bBL[i] = m - BandsDev * sd;
-   }
-   // ---- RSI like the bot (pandas ewm, alpha = 1/n) ----
-   double rsi[]; ArrayResize(rsi, rates_total); ArrayInitialize(rsi, 50);
-   double up = 0, dn = 0;
-   for(int i = first; i < rates_total; i++)
-   {
-      double d = close[i] - close[i - 1], a = 1.0 / RsiPeriod;
-      double u = d > 0 ? d : 0, w = d < 0 ? -d : 0;
-      if(i == first) { up = u; dn = w; } else { up = a * u + (1 - a) * up; dn = a * w + (1 - a) * dn; }
-      rsi[i] = dn > 0 ? 100 - 100 / (1 + up / dn) : 50;
-   }
-   // ---- signals on CLOSED bars (the forming bar, rates_total-1, never gets an arrow) ----
-   int warm = first + MathMax(BandsPeriod, RsiPeriod) * 3;
-   for(int i = first; i < rates_total; i++)
-   {
-      bBuy[i] = bSell[i] = EMPTY_VALUE;
-      if(i < warm || i >= rates_total - 1 || bBL[i - 1] == EMPTY_VALUE) continue;
-      if(low[i - 1] < bBL[i - 1] && close[i] > bBL[i] && close[i] > open[i] && rsi[i] < RsiBuyBelow) bBuy[i] = low[i];
-      if(high[i - 1] > bBU[i - 1] && close[i] < bBU[i] && close[i] < open[i] && rsi[i] > RsiSellAbove) bSell[i] = high[i];
-   }
-   // ---- breakout channel ----
-   for(int i = first; i < rates_total; i++)
-   {
-      bHH[i] = bLL[i] = EMPTY_VALUE;
-      if(i >= BreakoutBars)
-      { bHH[i] = high[ArrayMaximum(high, i - BreakoutBars, BreakoutBars)];
-        bLL[i] = low[ArrayMinimum(low, i - BreakoutBars, BreakoutBars)]; }
-   }
-   // ---- trend-timeframe EMAs (last CLOSED trend bar, like the bots) ----
-   int nT = BarsCalculated(hTF), nS = BarsCalculated(hTS);
-   double tf[], ts[], tc[];
-   ArraySetAsSeries(tf, true); ArraySetAsSeries(ts, true);
-   bool haveTrend = nT > 2 && nS > 2 && CopyBuffer(hTF, 0, 0, nT, tf) == nT && CopyBuffer(hTS, 0, 0, nS, ts) == nS
-                    && CopyClose(_Symbol, TrendTF, 1, 1, tc) == 1 && tc[0] > 0;
-   for(int i = first; i < rates_total; i++)
-   {
-      bTF[i] = bTS[i] = EMPTY_VALUE;
-      if(!haveTrend) continue;
-      int sh = iBarShift(_Symbol, TrendTF, time[i], false) + 1;
-      if(sh > 0 && sh < nT && sh < nS) { bTF[i] = tf[sh]; bTS[i] = ts[sh]; }
+      g_last = m1[n1 - 1].time;
+      for(int i = 0; i < rates_total; i++) b7B[i] = b7S[i] = b8B[i] = b8S[i] = b8H[i] = b8L[i] = EMPTY_VALUE;
+      // #7: closed M1 candle with a big body, decided when it closes (bot trades the next candle)
+      for(int k = 3 * AtrPeriod; k < n1 - 1; k++)
+      {
+         double body = m1[k].close - m1[k].open;
+         if(MathAbs(body) < BigCandleAtr * a1[k - 1] || !In7Hours(m1[k].time + 60)) continue;
+         int i = ChartIndex(m1[k].time, rates_total);
+         if(i < first) continue;
+         if(body < 0) b7B[i] = m1[k].low; else b7S[i] = m1[k].high;
+      }
+      // #8: closed M5 candle that breaks the mother candle after an inside bar
+      for(int k = 3 * AtrPeriod; k < n5 - 1; k++)
+      {
+         bool inside = m5[k - 1].high <= m5[k - 2].high && m5[k - 1].low >= m5[k - 2].low;
+         if(!inside || !Weekday(m5[k].time)) continue;
+         int i = ChartIndex(m5[k].time, rates_total);
+         if(i < first) continue;
+         if(m5[k].close > m5[k - 2].high) b8B[i] = m5[k].low;
+         else if(m5[k].close < m5[k - 2].low) b8S[i] = m5[k].high;
+      }
    }
 
-   // ---- what is forming right now (current candle = rates_total-1) ----
-   int c = rates_total - 1, p = c - 1;
-   int secs_left = (int)(time[c] + PeriodSeconds() - TimeCurrent());
-   string setup = "range bot: price inside the bands - no setup";
-   if(p >= warm)
+   // ---- #7 right now ----
+   datetime now = TimeCurrent();
+   int c1 = n1 - 1;
+   double atr1 = a1[c1 - 1], body1 = m1[c1].close - m1[c1].open;
+   int left1 = (int)(m1[c1].time + 60 - now);
+   string s7;
+   if(!In7Hours(m1[c1].time + 60))
    {
-      bool prevBelow = low[p] < bBL[p], prevAbove = high[p] > bBU[p];
-      if(prevBelow && close[c] > bBL[c] && close[c] > open[c] && rsi[c] < RsiBuyBelow)
-         setup = StringFormat(">>> BUY LIKELY when this candle closes (in %ds) - last candle dipped below the band, this one is back inside and green", secs_left);
-      else if(prevAbove && close[c] < bBU[c] && close[c] < open[c] && rsi[c] > RsiSellAbove)
-         setup = StringFormat(">>> SELL LIKELY when this candle closes (in %ds) - last candle spiked above the band, this one is back inside and red", secs_left);
-      else if(low[c] < bBL[c])
-         setup = "WATCH BUY: price is BELOW the lower band - bot buys if the NEXT candle closes back inside, green, RSI < " + DoubleToString(RsiBuyBelow, 0);
-      else if(high[c] > bBU[c])
-         setup = "WATCH SELL: price is ABOVE the upper band - bot sells if the NEXT candle closes back inside, red, RSI > " + DoubleToString(RsiSellAbove, 0);
-      else if(prevBelow)
-         setup = "range bot: last candle dipped below the band - needs this candle to close back inside, GREEN, RSI < " + DoubleToString(RsiBuyBelow, 0) + " (RSI now " + DoubleToString(rsi[c], 0) + ")";
-      else if(prevAbove)
-         setup = "range bot: last candle spiked above the band - needs this candle to close back inside, RED, RSI > " + DoubleToString(RsiSellAbove, 0) + " (RSI now " + DoubleToString(rsi[c], 0) + ")";
+      MqlDateTime d; TimeToStruct(now, d);
+      int mins = ((Start7Hour - d.hour + 24) % 24) * 60 - d.min;
+      s7 = Weekday(now) && d.hour < Start7Hour
+           ? StringFormat("#7 FADE: closed - opens %02d:00 UTC (in %dh %02dm)", Start7Hour, mins / 60, mins % 60)
+           : StringFormat("#7 FADE: closed - trades %02d:00-%02d:00 UTC Mon-Fri", Start7Hour, End7Hour);
    }
-   string trend = "loading trend history...";
-   if(haveTrend)
+   else
    {
-      double cl = tc[0], f = tf[1], s = ts[1];
-      trend = StringFormat("%s trend: %s", StringSubstr(EnumToString(TrendTF), 7),
-                           (cl > f && f > s) ? "UP" : (cl < f && f < s) ? "DOWN" : "SIDEWAYS");
+      double x = atr1 > 0 ? MathAbs(body1) / atr1 : 0;
+      double sl = Sl7Atr * atr1;
+      if(x >= BigCandleAtr)
+         s7 = StringFormat(">>> #7 %s LIKELY when this candle closes (in %ds): body %.1fx ATR (big %s candle) - stop %.2f, target %.2f",
+                           body1 < 0 ? "BUY" : "SELL", left1, x, body1 < 0 ? "red" : "green", sl, sl * Rr7);
+      else
+         s7 = StringFormat("#7 FADE: active - this 1-min candle body %.1fx ATR, needs %.1fx (ATR %.2f) - fades the spike",
+                           x, BigCandleAtr, atr1);
    }
-   g_label = "ScalperBots | " + setup + "\n" + trend + "   |   arrows: green = bot BUY signal, red = bot SELL signal (trade at next candle open)";
-   Comment(g_label + "\n" + BotStatus());
-   return haveTrend ? rates_total : 0;
+
+   // ---- #8 right now: is the last closed M5 candle an inside bar? ----
+   int c5 = n5 - 1;
+   bool ready = m5[c5 - 1].high <= m5[c5 - 2].high && m5[c5 - 1].low >= m5[c5 - 2].low;
+   double mh = m5[c5 - 2].high, ml = m5[c5 - 2].low, atr5 = a5[c5 - 1];
+   int left5 = (int)(m5[c5].time + 300 - now);
+   string s8;
+   if(!Weekday(now)) s8 = "#8 INSIDE-BAR: weekend - off";
+   else if(ready)
+   {
+      int from = ChartIndex(m5[c5 - 2].time, rates_total);
+      for(int i = MathMax(from, first); i < rates_total; i++) { b8H[i] = mh; b8L[i] = ml; }
+      double px = m5[c5].close;
+      string now8 = px > mh ? " - price is ABOVE now: BUY if it closes there"
+                  : px < ml ? " - price is BELOW now: SELL if it closes there" : " - price inside the range";
+      s8 = StringFormat(">>> #8 INSIDE BAR READY: BUY if this 5-min candle closes above %.2f, SELL below %.2f (closes in %ds)%s - stop %.2f",
+                        mh, ml, left5, now8, Sl8Atr * atr5);
+   }
+   else s8 = StringFormat("#8 INSIDE-BAR: active - waiting for a 5-min candle inside the one before (next check in %ds)", left5);
+
+   string s8live = "";
+   if(Show8 && Show8Live && Weekday(now)) s8live = "\n" + Live8(m5[c5 - 1], m5[c5], now);
+   else ObjectsDeleteAll(0, "SB8live");
+   g_panel = "ScalperBots | gold bots #7 + #8   (server time " + TimeToString(now, TIME_MINUTES) + " UTC)\n" + s7 + "\n" + s8 + s8live
+           + "\narrows: green/red = #7 BUY/SELL,  blue/orange = #8 BUY/SELL (bot trades the next candle)";
+   Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8));
+   if(ShowAtrLabels) DrawAtrLabels(rates_total, time, open, high, low, close);
+
+   // ---- top-right panel: per candle, what each bot needs to trade ----
+   if(ShowTargets)
+   {
+      bool on7 = In7Hours(m1[c1].time + 60);
+      double need = BigCandleAtr * atr1, op = m1[c1].open;
+      double sellAbove = op + need, buyBelow = op - need, pct = need > 0 ? MathAbs(body1) / need * 100 : 0;
+      string L[]; color C[]; ArrayResize(L, 0); ArrayResize(C, 0);
+      color hd = C'209,212,220', tx = C'150,154,166', gr = C'0,230,118', rd = C'255,82,82', bl = C'41,182,246', yl = C'255,214,0';
+      AddLine(L, C, "#7 FADE  (1-min candle)", hd);
+      if(!on7) AddLine(L, C, StringFormat("closed - trades %02d:00-%02d:00 UTC", Start7Hour, End7Hour), tx);
+      else
+      {
+         AddLine(L, C, StringFormat("ATR (last candle)    %8.2f", atr1), tx);
+         AddLine(L, C, StringFormat("body needed (%.1fx)   %8.2f", BigCandleAtr, need), tx);
+         AddLine(L, C, StringFormat("body now        %+8.2f  %3.0f%%", body1, pct), pct >= 100 ? yl : tx);
+         AddLine(L, C, StringFormat("SELL if closes above %s", DoubleToString(sellAbove, _Digits)), rd);
+         AddLine(L, C, StringFormat("BUY  if closes below %s", DoubleToString(buyBelow, _Digits)), gr);
+         AddLine(L, C, StringFormat("stop %.2f  target %.2f", Sl7Atr * atr1, Sl7Atr * atr1 * Rr7), tx);
+         AddLine(L, C, StringFormat("candle closes in %ds", left1), tx);
+      }
+      AddLine(L, C, " ", tx);
+      AddLine(L, C, "#8 INSIDE-BAR  (5-min candle)", hd);
+      if(!Weekday(now)) AddLine(L, C, "weekend - off", tx);
+      else
+      {
+         AddLine(L, C, StringFormat("ATR (last candle)    %8.2f", atr5), tx);
+         if(ready)
+         {
+            AddLine(L, C, "INSIDE BAR READY", yl);
+            AddLine(L, C, StringFormat("BUY  if closes above %s", DoubleToString(mh, _Digits)), bl);
+            AddLine(L, C, StringFormat("SELL if closes below %s", DoubleToString(ml, _Digits)), C'255,167,38');
+            AddLine(L, C, StringFormat("stop %.2f, then breakeven + trail", Sl8Atr * atr5), tx);
+         }
+         else
+         {
+            double ph = m5[c5 - 1].high, pl = m5[c5 - 1].low;
+            bool ins = m5[c5].high <= ph && m5[c5].low >= pl;
+            AddLine(L, C, "step 1: this candle must stay inside", tx);
+            AddLine(L, C, StringFormat("previous  %s - %s", DoubleToString(pl, _Digits), DoubleToString(ph, _Digits)), tx);
+            if(ins) AddLine(L, C, StringFormat("INSIDE  room up %.2f  down %.2f", ph - m5[c5].high, m5[c5].low - pl), bl);
+            else    AddLine(L, C, StringFormat("BROKE %s - no setup this candle", m5[c5].high > ph ? "ABOVE" : "BELOW"), rd);
+         }
+         AddLine(L, C, StringFormat("candle closes in %ds", left5), tx);
+      }
+      DrawPanel(L, C);
+      Draw7Lines(on7 && _Period == PERIOD_M1, m1[c1].time, sellAbove, buyBelow);
+   }
+   else { ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); }
+   return rates_total;
+}
+
+void AddLine(string &L[], color &C[], string text, color col)
+{
+   int n = ArraySize(L); ArrayResize(L, n + 1); ArrayResize(C, n + 1); L[n] = text; C[n] = col;
+}
+
+// one label per line in the top-right corner (Consolas so the numbers line up)
+void DrawPanel(const string &L[], const color &C[])
+{
+   int n = ArraySize(L);
+   for(int i = 0; i < n; i++)
+   {
+      string o = "SBpanel_" + IntegerToString(i);
+      if(ObjectFind(0, o) < 0)
+      {
+         ObjectCreate(0, o, OBJ_LABEL, 0, 0, 0);
+         ObjectSetInteger(0, o, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+         ObjectSetInteger(0, o, OBJPROP_ANCHOR, ANCHOR_RIGHT_UPPER);
+         ObjectSetInteger(0, o, OBJPROP_XDISTANCE, 12);
+         ObjectSetInteger(0, o, OBJPROP_YDISTANCE, 22 + i * 15);
+         ObjectSetString(0, o, OBJPROP_FONT, "Consolas");
+         ObjectSetInteger(0, o, OBJPROP_FONTSIZE, 9);
+         ObjectSetInteger(0, o, OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, o, OBJPROP_HIDDEN, true);
+      }
+      ObjectSetString(0, o, OBJPROP_TEXT, L[i]);
+      ObjectSetInteger(0, o, OBJPROP_COLOR, C[i]);
+   }
+   for(int i = n; ObjectFind(0, "SBpanel_" + IntegerToString(i)) >= 0; i++) ObjectDelete(0, "SBpanel_" + IntegerToString(i));
+}
+
+// #7 trigger levels on the current 1-min candle: close above the red line -> SELL, below the green line -> BUY
+void Draw7Lines(bool show, datetime t, double sellAbove, double buyBelow)
+{
+   if(!show) { ObjectsDeleteAll(0, "SB7line_"); return; }
+   string nm[2] = {"SB7line_sell", "SB7line_buy"};
+   double pr[2]; pr[0] = sellAbove; pr[1] = buyBelow;
+   color cl[2] = {C'255,82,82', C'0,230,118'};
+   for(int k = 0; k < 2; k++)
+   {
+      if(ObjectFind(0, nm[k]) < 0)
+      {
+         ObjectCreate(0, nm[k], OBJ_TREND, 0, 0, 0, 0, 0);
+         ObjectSetInteger(0, nm[k], OBJPROP_STYLE, STYLE_DOT);
+         ObjectSetInteger(0, nm[k], OBJPROP_WIDTH, 1);
+         ObjectSetInteger(0, nm[k], OBJPROP_RAY_RIGHT, false);
+         ObjectSetInteger(0, nm[k], OBJPROP_SELECTABLE, false);
+         ObjectSetInteger(0, nm[k], OBJPROP_HIDDEN, true);
+      }
+      ObjectMove(0, nm[k], 0, t - 120, pr[k]);
+      ObjectMove(0, nm[k], 1, t + 180, pr[k]);
+      ObjectSetInteger(0, nm[k], OBJPROP_COLOR, cl[k]);
+   }
 }

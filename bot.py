@@ -47,6 +47,12 @@ class Bot:
         self.last_atr = None
         self.paper = None
         self.fills = None
+        self.lockre = None
+        if float(cfg["risk"].get("lock_move", 0) or 0) > 0 and not dry_run:   # profit lock + re-entry (reentry.py)
+            from reentry import LockReentry
+            sf = (status_file or f"status_{self.sym}.json").replace(".json", "_reentry.json")
+            self.lockre = LockReentry(self.sym, self.magic, cfg["risk"], cfg["session"], sf, float(cfg["strategy"]["rr"]))
+            log.info("Profit lock +%.2f with re-entry at the same price is ON (state in %s)", self.lockre.lock, sf)
         if dry_run:   # dry run = paper trading on live prices with a virtual balance
             # separate paper books per account kind, so cent (USC) and USD numbers never mix
             suffix = "_paper.json" if mc.is_cent(mt5.account_info()) else "_paper_usd.json"
@@ -106,6 +112,8 @@ class Bot:
             return "daily loss limit hit - halted until tomorrow"
         if n_open >= self.r["max_open_positions"]:
             return "max open positions"
+        if self.lockre and self.lockre.waiting():
+            return "waiting to re-enter the last setup at its entry price"
         start_balance = balance - closed_pnl
         if closed_pnl + floating <= -start_balance * self.r["max_daily_loss_pct"] / 100:
             self.halted_day = midnight.date()
@@ -172,6 +180,22 @@ class Bot:
             return
         log.info("%s setup: %s", side, why)
         self.enter(direction, atr, stamp)
+
+    def reentry_gate(self, now: datetime) -> str | None:
+        """Safety checks for a lock re-entry (no session/cooldown check: the setup was already taken)."""
+        acc = mt5.account_info()
+        if not mc.account_allowed(self.cfg["mt5"], acc):
+            return "wrong account"
+        if len(mc.my_positions(self.sym, self.magic)) >= self.r["max_open_positions"]:
+            return "max open positions"
+        if mt5.symbol_info(self.sym).spread > self.r["max_spread_points"]:
+            return "spread too wide"
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        if self.halted_day == midnight.date():
+            return "daily loss limit hit"
+        return (guards.stale_feed(self.sym, self.r)
+                or guards.losses_today(self.magic, self._epoch(midnight), self.r)
+                or guards.account_kill_switch(self.r, self._epoch(midnight)))
 
     def evaluate(self) -> None:
         if self.p.get("type") == "micro_pullback_ticks":
@@ -334,6 +358,13 @@ class Bot:
         if self.paper:
             return self.manage_paper()
         positions = mc.my_positions(self.sym, self.magic)
+        if self.lockre:
+            info, tick, now = mt5.symbol_info(self.sym), mt5.symbol_info_tick(self.sym), mc.server_now(self.sym)
+            self.lockre.step(positions, info, tick, now, lambda: self.reentry_gate(now))
+            positions = mc.my_positions(self.sym, self.magic)
+            w = self.lockre.describe()
+            if w:
+                self.last_event = w
         if not positions:
             return
         info = mt5.symbol_info(self.sym)

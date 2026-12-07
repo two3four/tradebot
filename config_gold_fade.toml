@@ -6,7 +6,7 @@
 [mt5]
 demo_only = false  # REAL money allowed (user choice, 0.5% risk) - only on the cent account below or any demo
 # Leave these empty/0 to use whatever account the MT5 terminal is already logged into.
-terminal_path = ""      # e.g. "C:/Program Files/MetaTrader 5/terminal64.exe"
+terminal_path = "C:/Program Files/MetaTrader 5/terminal64.exe"   # main MT5 (real account) - never the test copy
 login = 0
 password = ""
 server = ""
@@ -41,6 +41,12 @@ max_slippage_points = 300        # $0.30 worse than asked = bad fill
 breakeven_at_r = 0.0
 breakeven_offset_points = 100
 trail_atr_mult = 0.0
+# --- profit lock + re-entry (reentry.py), user's choice 2026-12-07 ---
+lock_move = 1.0             # once up $1.60, stop moves to entry + $1.10: closes about +$1 (1.00 lot) after the spread
+lock_trigger_extra = 0.6    # the extra move needed before the lock is set
+max_reentries = 10          # after a lock close, buy/sell again when price is back at the ORIGINAL entry (same SL/TP)
+reentry_hours = 24          # setup ends at the original target/stop, after 24 h, or before the Friday flatten
+# 3-month M1 test: about $2.23/day vs $4.58/day without the lock; worst day -$32 vs -$44
 max_hold_minutes = 0
 risk_per_trade_pct = 0.5    # user choice for the real cent account: ~$1 risk per trade on $200 (sim: #7 worst day -$5, #8 -$10)
 fixed_lots_real_cent = 2.0       # real cent account: 2.00 cent lots (~$2 per $1 gold move), user's choice for a $500 account

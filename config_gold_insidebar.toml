@@ -7,7 +7,7 @@
 [mt5]
 demo_only = false  # REAL money allowed (user choice, 0.5% risk) - only on the cent account below or any demo
 # Leave these empty/0 to use whatever account the MT5 terminal is already logged into.
-terminal_path = ""      # e.g. "C:/Program Files/MetaTrader 5/terminal64.exe"
+terminal_path = "C:/Program Files/MetaTrader 5/terminal64.exe"   # main MT5 (real account) - never the test copy
 login = 0
 password = ""
 server = ""

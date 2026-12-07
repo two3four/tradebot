@@ -6,7 +6,8 @@
 
 [mt5]
 demo_only = true   # live orders only ever go to a DEMO account (fake money)
-terminal_path = ""
+terminal_path = "C:/MT5_test/terminal64.exe"   # second MT5 copy logged into the DEMO account
+portable = true        # that copy runs in portable mode (its data lives in C:/MT5_test)
 login = 0
 password = ""
 server = ""

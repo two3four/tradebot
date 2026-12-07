@@ -65,6 +65,8 @@ def connect(cfg: dict) -> None:
     kwargs = {}
     if c.get("login"):
         kwargs.update(login=int(c["login"]), password=c["password"], server=c["server"])
+    if c.get("portable"):                     # an MT5 copy started with /portable keeps its data in its own folder
+        kwargs["portable"] = True
     ok = mt5.initialize(c["terminal_path"], **kwargs) if c.get("terminal_path") else mt5.initialize(**kwargs)
     if not ok:
         raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
