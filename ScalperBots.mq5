@@ -17,16 +17,21 @@
 //|     dotted red/green lines (M1) = #7 SELL above / BUY below.     |
 //|  #8 live box = previous 5-min candle's range over the forming one: |
 //|     blue = still inside (inside bar forming), red = broke out.     |
+//|  #11 FIB PULLBACK (1-minute candles, all day) - WATCH ONLY        |
+//|     last swing >= 5 x ATR -> waits for a pullback into the       |
+//|     50-61.8% zone, then a candle closing back with the trend     |
+//|     purple zone = where it is looking, red line = stop,          |
+//|     green line = target (-27.2%), purple/pink arrow = BUY/SELL   |
 //|  Times are MT5 server time (Exness server = UTC).                 |
 //|                                                                  |
 //| Display only - it never trades. The bots trade at the NEXT        |
 //| candle after an arrow, if their risk checks allow it.             |
 //+------------------------------------------------------------------+
 #property copyright "Scalper bots"
-#property version   "3.50"
+#property version   "3.60"
 #property indicator_chart_window
-#property indicator_buffers 6
-#property indicator_plots   6
+#property indicator_buffers 8
+#property indicator_plots   8
 
 #property indicator_label1  "#7 fade BUY"
 #property indicator_type1   DRAW_ARROW
@@ -52,6 +57,14 @@
 #property indicator_type6   DRAW_LINE
 #property indicator_color6  C'255,167,38'
 #property indicator_style6  STYLE_DASH
+#property indicator_label7  "#11 fib BUY"
+#property indicator_type7   DRAW_ARROW
+#property indicator_color7  C'186,104,200'
+#property indicator_width7  3
+#property indicator_label8  "#11 fib SELL"
+#property indicator_type8   DRAW_ARROW
+#property indicator_color8  C'255,64,129'
+#property indicator_width8  3
 
 input group "#7 Gold fade big candle (M1)"
 input bool   Show7        = true;
@@ -66,6 +79,15 @@ input bool   Show8        = true;
 input double Sl8Atr       = 2.0;      // stop = 2 x ATR (then breakeven at +1R, trail 2.5 x ATR)
 input bool   Show8Live    = true;     // live box: is THIS 5-min candle still inside the previous one?
 input long   Magic8       = 20261213;
+input group "#11 Gold Fibonacci pullback (M1) - watch only, not trading yet"
+input bool   Show11       = true;
+input int    Fib11Pivot   = 5;        // a swing high/low needs this many 1-min candles on each side
+input double Fib11LegAtr  = 5.0;      // swing must be >= this x ATR
+input double Fib11Deep    = 0.618;    // pullback must reach this retracement ...
+input double Fib11Close   = 0.5;      // ... and the candle must close back beyond this one, in the trend direction
+input double Fib11Stop    = 1.0;      // stop at this retracement (the swing start) + 0.1 x ATR
+input double Fib11Target  = -0.272;   // target extension beyond the swing
+input long   Magic11      = 20261215;
 input group "Other"
 input int    AtrPeriod    = 14;
 input int    MaxBars      = 3000;     // chart bars to draw (keeps it fast)
@@ -75,7 +97,7 @@ input int    AtrLabelBars  = 1;       // 1 = only the current candle (raise it t
 input int    AtrLabelSize  = 7;       // font size
 input bool   ShowTargets   = true;    // top-right panel: ATR + exact prices each bot needs, and #7 trigger lines on M1
 
-double b7B[], b7S[], b8B[], b8S[], b8H[], b8L[];
+double b7B[], b7S[], b8B[], b8S[], b8H[], b8L[], b11B[], b11S[];
 
 // TradingView dark theme: background #131722, candles #26A69A / #EF5350, faint grid, grey text
 void ApplyTradingViewLook()
@@ -113,19 +135,23 @@ int OnInit()
    if(TradingViewLook) ApplyTradingViewLook();
    SetIndexBuffer(0, b7B); SetIndexBuffer(1, b7S); SetIndexBuffer(2, b8B);
    SetIndexBuffer(3, b8S); SetIndexBuffer(4, b8H); SetIndexBuffer(5, b8L);
-   for(int i = 0; i < 6; i++) PlotIndexSetDouble(i, PLOT_EMPTY_VALUE, EMPTY_VALUE);
+   SetIndexBuffer(6, b11B); SetIndexBuffer(7, b11S);
+   PlotIndexSetInteger(6, PLOT_ARROW, 225); PlotIndexSetInteger(7, PLOT_ARROW, 226);
+   PlotIndexSetInteger(6, PLOT_ARROW_SHIFT, 45); PlotIndexSetInteger(7, PLOT_ARROW_SHIFT, -45);
+   if(!Show11) { PlotIndexSetInteger(6, PLOT_DRAW_TYPE, DRAW_NONE); PlotIndexSetInteger(7, PLOT_DRAW_TYPE, DRAW_NONE); }
+   for(int i = 0; i < 8; i++) PlotIndexSetDouble(i, PLOT_EMPTY_VALUE, EMPTY_VALUE);
    PlotIndexSetInteger(0, PLOT_ARROW, 233); PlotIndexSetInteger(1, PLOT_ARROW, 234);
    PlotIndexSetInteger(2, PLOT_ARROW, 241); PlotIndexSetInteger(3, PLOT_ARROW, 242);
    PlotIndexSetInteger(0, PLOT_ARROW_SHIFT, 15);  PlotIndexSetInteger(1, PLOT_ARROW_SHIFT, -15);
    PlotIndexSetInteger(2, PLOT_ARROW_SHIFT, 30);  PlotIndexSetInteger(3, PLOT_ARROW_SHIFT, -30);
    if(!Show7) { PlotIndexSetInteger(0, PLOT_DRAW_TYPE, DRAW_NONE); PlotIndexSetInteger(1, PLOT_DRAW_TYPE, DRAW_NONE); }
    if(!Show8) for(int i = 2; i < 6; i++) PlotIndexSetInteger(i, PLOT_DRAW_TYPE, DRAW_NONE);
-   IndicatorSetString(INDICATOR_SHORTNAME, "ScalperBots #7 #8");
+   IndicatorSetString(INDICATOR_SHORTNAME, "ScalperBots #7 #8 #11");
    EventSetTimer(2);                               // refresh the panel even without new ticks
    return INIT_SUCCEEDED;
 }
 
-void OnDeinit(const int reason) { EventKillTimer(); Comment(""); ObjectsDeleteAll(0, ATR_PFX); ObjectsDeleteAll(0, "SB8live"); ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); }
+void OnDeinit(const int reason) { EventKillTimer(); Comment(""); ObjectsDeleteAll(0, ATR_PFX); ObjectsDeleteAll(0, "SB8live"); ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); ObjectsDeleteAll(0, "SB11_"); }
 
 // ---- #8 live: box = previous 5-min candle's high-low, drawn over the forming 5-min candle ----
 // blue box = still inside (could become an inside bar), red box = already broke out (not an inside bar this time)
@@ -200,6 +226,7 @@ void DrawAtrLabels(int rates_total, const datetime &time[], const double &open[]
 
 string g_panel = "";
 void OnTimer() { Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8)); }
+string g_s11 = ""; string g_p11[]; color g_c11[];
 
 string BotStatus(string name, long magic)
 {
@@ -262,7 +289,7 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    if(prev_calculated == 0 || m1[n1 - 1].time != g_last)
    {
       g_last = m1[n1 - 1].time;
-      for(int i = 0; i < rates_total; i++) b7B[i] = b7S[i] = b8B[i] = b8S[i] = b8H[i] = b8L[i] = EMPTY_VALUE;
+      for(int i = 0; i < rates_total; i++) b7B[i] = b7S[i] = b8B[i] = b8S[i] = b8H[i] = b8L[i] = b11B[i] = b11S[i] = EMPTY_VALUE;
       // #7: closed M1 candle with a big body, decided when it closes (bot trades the next candle)
       for(int k = 3 * AtrPeriod; k < n1 - 1; k++)
       {
@@ -284,8 +311,10 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
       }
    }
 
-   // ---- #7 right now ----
    datetime now = TimeCurrent();
+   if(Show11) Fib11(m1, n1, a1, rates_total, first, now); else { ObjectsDeleteAll(0, "SB11_"); g_s11 = ""; ArrayResize(g_p11, 0); }
+
+   // ---- #7 right now ----
    int c1 = n1 - 1;
    double atr1 = a1[c1 - 1], body1 = m1[c1].close - m1[c1].open;
    int left1 = (int)(m1[c1].time + 60 - now);
@@ -332,8 +361,8 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    string s8live = "";
    if(Show8 && Show8Live && Weekday(now)) s8live = "\n" + Live8(m5[c5 - 1], m5[c5], now);
    else ObjectsDeleteAll(0, "SB8live");
-   g_panel = "ScalperBots | gold bots #7 + #8   (server time " + TimeToString(now, TIME_MINUTES) + " UTC)\n" + s7 + "\n" + s8 + s8live
-           + "\narrows: green/red = #7 BUY/SELL,  blue/orange = #8 BUY/SELL (bot trades the next candle)";
+   g_panel = "ScalperBots | gold bots #7 + #8   (server time " + TimeToString(now, TIME_MINUTES) + " UTC)\n" + s7 + "\n" + s8 + s8live + (Show11 ? "\n" + g_s11 : "")
+           + "\narrows: green/red = #7 BUY/SELL,  blue/orange = #8 BUY/SELL,  purple/pink = #11 BUY/SELL (bot trades the next candle)";
    Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8));
    if(ShowAtrLabels) DrawAtrLabels(rates_total, time, open, high, low, close);
 
@@ -391,6 +420,11 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
             else    AddLine(L, C, StringFormat("BROKE %s - no setup this candle", m5[c5].high > ph ? "ABOVE" : "BELOW"), rd);
          }
          AddLine(L, C, StringFormat("candle closes in %ds", left5), tx);
+      }
+      if(Show11)
+      {
+         AddLine(L, C, " ", tx);
+         for(int q = 0; q < ArraySize(g_p11); q++) AddLine(L, C, g_p11[q], g_c11[q]);
       }
       DrawPanel(L, C);
       Draw7Lines(on7 && _Period == PERIOD_M1, m1[c1].time, sellAbove, buyBelow);
@@ -466,5 +500,154 @@ void Draw7Lines(bool show, datetime t, double sellAbove, double buyBelow)
       ObjectMove(0, nm[k], 0, t - 120, pr[k]);
       ObjectMove(0, nm[k], 1, t + 180, pr[k]);
       ObjectSetInteger(0, nm[k], OBJPROP_COLOR, cl[k]);
+   }
+}
+
+// ======================= #11 Fibonacci pullback (same rules as the research test fibtl.py) =======================
+bool PivotHigh(const MqlRates &r[], int k, int n) { for(int j = k - n; j <= k + n; j++) if(r[j].high > r[k].high) return false; return true; }
+bool PivotLow (const MqlRates &r[], int k, int n) { for(int j = k - n; j <= k + n; j++) if(r[j].low  < r[k].low)  return false; return true; }
+
+void P11(string t, color c) { int n = ArraySize(g_p11); ArrayResize(g_p11, n + 1); ArrayResize(g_c11, n + 1); g_p11[n] = t; g_c11[n] = c; }
+
+void Obj11Line(string nm, datetime t1, double p1, datetime t2, double p2, color c, int style, string txt)
+{
+   string o = "SB11_" + nm;
+   if(ObjectFind(0, o) < 0)
+   {
+      ObjectCreate(0, o, OBJ_TREND, 0, t1, p1, t2, p2);
+      ObjectSetInteger(0, o, OBJPROP_RAY_RIGHT, false);
+      ObjectSetInteger(0, o, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, o, OBJPROP_HIDDEN, true);
+   }
+   ObjectMove(0, o, 0, t1, p1); ObjectMove(0, o, 1, t2, p2);
+   ObjectSetInteger(0, o, OBJPROP_COLOR, c); ObjectSetInteger(0, o, OBJPROP_STYLE, style);
+   if(txt == "") return;
+   string lb = o + "_t";
+   if(ObjectFind(0, lb) < 0)
+   {
+      ObjectCreate(0, lb, OBJ_TEXT, 0, t2, p2);
+      ObjectSetInteger(0, lb, OBJPROP_ANCHOR, ANCHOR_LEFT);
+      ObjectSetInteger(0, lb, OBJPROP_FONTSIZE, 8);
+      ObjectSetInteger(0, lb, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, lb, OBJPROP_HIDDEN, true);
+   }
+   ObjectMove(0, lb, 0, t2, p2);
+   ObjectSetString(0, lb, OBJPROP_TEXT, " " + txt);
+   ObjectSetInteger(0, lb, OBJPROP_COLOR, c);
+}
+
+void Obj11Box(datetime t1, double p1, datetime t2, double p2, color c)
+{
+   string o = "SB11_zone";
+   if(ObjectFind(0, o) < 0)
+   {
+      ObjectCreate(0, o, OBJ_RECTANGLE, 0, t1, p1, t2, p2);
+      ObjectSetInteger(0, o, OBJPROP_FILL, true);
+      ObjectSetInteger(0, o, OBJPROP_BACK, true);
+      ObjectSetInteger(0, o, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, o, OBJPROP_HIDDEN, true);
+   }
+   ObjectMove(0, o, 0, t1, p1); ObjectMove(0, o, 1, t2, p2);
+   ObjectSetInteger(0, o, OBJPROP_COLOR, c);
+}
+
+void Fib11(const MqlRates &r[], int n, const double &a[], int rates_total, int first, datetime now)
+{
+   ArrayResize(g_p11, 0); ArrayResize(g_c11, 0);
+   int P = Fib11Pivot, last = n - 1;                 // r[last] = the forming candle
+   int hI = -1, lI = -1, usedL = -1, usedH = -1, tradeD = 0;
+   double tSL = 0, tTP = 0;
+   // replay closed candles like the bot: a pivot is known P candles later, one trade at a time, each swing once
+   for(int t = 2 * P + 3 * AtrPeriod; t < last; t++)
+   {
+      int k = t - P;
+      if(PivotHigh(r, k, P)) hI = k;
+      if(PivotLow(r, k, P))  lI = k;
+      if(tradeD != 0)                                 // follow the simulated trade to its stop / target
+      {
+         if((tradeD == 1 && (r[t].low <= tSL || r[t].high >= tTP)) || (tradeD == -1 && (r[t].high >= tSL || r[t].low <= tTP))) tradeD = 0;
+         continue;
+      }
+      if(hI < 0 || lI < 0 || (lI == usedL && hI == usedH)) continue;
+      int d = lI < hI ? 1 : -1;
+      double s0 = d == 1 ? r[lI].low : r[hI].high, s1 = d == 1 ? r[hI].high : r[lI].low, leg = MathAbs(s1 - s0);
+      if(leg < Fib11LegAtr * a[t]) continue;
+      double stopLvl = s1 - d * Fib11Stop * leg;
+      if((r[t].close - stopLvl) * d <= 0) { usedL = lI; usedH = hI; continue; }   // swing broken
+      bool touched = d == 1 ? r[t].low <= s1 - Fib11Deep * leg : r[t].high >= s1 + Fib11Deep * leg;
+      bool inside = (r[t].close - (s1 - d * Fib11Close * leg)) * d > 0;
+      bool turn = (r[t].close - r[t].open) * d > 0;
+      if(!(touched && inside && turn)) continue;
+      double e = r[t + 1].open, sl = stopLvl - d * 0.1 * a[t], tp = s1 - d * Fib11Target * leg;
+      if((tp - e) * d <= 0.3 * a[t] || (e - sl) * d <= 0.3 * a[t]) continue;
+      int i = ChartIndex(r[t].time, rates_total);
+      if(i >= first) { if(d == 1) b11B[i] = r[t].low; else b11S[i] = r[t].high; }
+      usedL = lI; usedH = hI; tradeD = d; tSL = sl; tTP = tp;
+   }
+
+   color hd = C'209,212,220', tx = C'150,154,166', pu = C'186,104,200', pk = C'255,64,129', yl = C'255,214,0', rd = C'255,82,82', gr = C'0,230,118';
+   P11("#11 FIB PULLBACK  (1-min, WATCH ONLY)", hd);
+   if(!Weekday(now)) { g_s11 = "#11 FIB: weekend - off"; P11("weekend - off", tx); ObjectsDeleteAll(0, "SB11_"); return; }
+   if(hI < 0 || lI < 0) { g_s11 = "#11 FIB: loading swings..."; P11("loading swings...", tx); ObjectsDeleteAll(0, "SB11_"); return; }
+   int d = lI < hI ? 1 : -1;
+   double s0 = d == 1 ? r[lI].low : r[hI].high, s1 = d == 1 ? r[hI].high : r[lI].low, leg = MathAbs(s1 - s0);
+   double at = a[last - 1], need = Fib11LegAtr * at;
+   double zDeep = s1 - d * Fib11Deep * leg, zClose = s1 - d * Fib11Close * leg;
+   double sl = s1 - d * Fib11Stop * leg - d * 0.1 * at, tp = s1 - d * Fib11Target * leg;
+   datetime tStart = r[d == 1 ? lI : hI].time, tEnd = r[d == 1 ? hI : lI].time, tRight = r[last].time + 15 * 60;
+   string dir = d == 1 ? "UP" : "DOWN", act = d == 1 ? "BUY" : "SELL";
+   int left = (int)(r[last].time + 60 - now);
+   P11(StringFormat("last swing %s %s -> %s", dir, DoubleToString(s0, _Digits), DoubleToString(s1, _Digits)), tx);
+   P11(StringFormat("swing %.2f = %.1fx ATR (needs %.1fx)", leg, at > 0 ? leg / at : 0, Fib11LegAtr), tx);
+   if(leg < need)
+   {
+      g_s11 = StringFormat("#11 FIB: waiting for a bigger swing - last %s swing %.2f is %.1fx ATR, needs %.1fx (%.2f)", dir, leg, at > 0 ? leg / at : 0, Fib11LegAtr, need);
+      P11(StringFormat("waiting for a swing >= %.2f", need), tx);
+      ObjectsDeleteAll(0, "SB11_");
+      return;
+   }
+   // chart: swing line, 50-61.8% zone, stop and target
+   Obj11Line("swing", tStart, s0, tEnd, s1, pu, STYLE_SOLID, "");
+   Obj11Box(tEnd, zDeep, tRight, zClose, d == 1 ? C'60,30,70' : C'70,25,45');
+   Obj11Line("deep",  tEnd, zDeep,  tRight, zDeep,  pu, STYLE_DOT, StringFormat("%.1f%% %s", Fib11Deep * 100, DoubleToString(zDeep, _Digits)));
+   Obj11Line("close", tEnd, zClose, tRight, zClose, pu, STYLE_DOT, StringFormat("%.0f%% %s", Fib11Close * 100, DoubleToString(zClose, _Digits)));
+   Obj11Line("stop",  tEnd, sl, tRight, sl, rd, STYLE_DASH, "#11 stop " + DoubleToString(sl, _Digits));
+   Obj11Line("tp",    tEnd, tp, tRight, tp, gr, STYLE_DASH, "#11 target " + DoubleToString(tp, _Digits));
+   double px = r[last].close;
+   if(tradeD != 0)
+   {
+      g_s11 = "#11 FIB: this swing already gave its signal - following it to its stop/target";
+      P11("signal given - trade running (sim)", yl);
+   }
+   else if(lI == usedL && hI == usedH)
+   {
+      g_s11 = "#11 FIB: this swing is used up or broken - waiting for the next swing";
+      P11("swing used/broken - waiting for next", tx);
+   }
+   else
+   {
+      bool touchedNow = d == 1 ? r[last].low <= zDeep : r[last].high >= zDeep;
+      bool closeOk = (px - zClose) * d > 0 && (px - r[last].open) * d > 0;
+      if(touchedNow && closeOk)
+      {
+         g_s11 = StringFormat(">>> #11 %s LIKELY if this candle closes like now (in %ds): dipped into the zone and turned back - stop %s, target %s",
+                              act, left, DoubleToString(sl, _Digits), DoubleToString(tp, _Digits));
+         P11(StringFormat(">>> %s LIKELY at candle close (%ds)", act, left), yl);
+      }
+      else if(touchedNow)
+      {
+         g_s11 = StringFormat(">>> #11 IN THE ZONE: %s if this candle closes %s %s and %s", act, d == 1 ? "above" : "below",
+                              DoubleToString(zClose, _Digits), d == 1 ? "green" : "red");
+         P11("IN THE ZONE now", yl);
+         P11(StringFormat("%s if closes %s %s (%s)", act, d == 1 ? "above" : "below", DoubleToString(zClose, _Digits), d == 1 ? "green" : "red"), d == 1 ? pu : pk);
+      }
+      else
+      {
+         g_s11 = StringFormat("#11 FIB: %s swing ready - waiting for a pullback to %s (%.1f%%), then a %s candle closing %s %s",
+                              dir, DoubleToString(zDeep, _Digits), Fib11Deep * 100, d == 1 ? "green" : "red", d == 1 ? "above" : "below", DoubleToString(zClose, _Digits));
+         P11(StringFormat("%s on pullback to %s", act, DoubleToString(zDeep, _Digits)), d == 1 ? pu : pk);
+         P11(StringFormat("price %.2f away from the zone", MathAbs(px - zDeep)), tx);
+      }
+      P11(StringFormat("stop %s  target %s", DoubleToString(sl, _Digits), DoubleToString(tp, _Digits)), tx);
    }
 }
