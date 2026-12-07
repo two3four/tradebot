@@ -62,6 +62,10 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
     day, day_start_bal, day_entries, halted = None, balance, 0, False
     last_entry_i = -10**9
     be_off = r["breakeven_offset_points"] * pt
+    slip = r.get("slippage_points", 0) * pt              # adverse fill on entries and stop exits
+    chand = r.get("chandelier_atr_mult", 0)              # trail from the best price since entry, from bar 1
+    fri_flat = r.get("flatten_friday_at", "")            # "HH:MM": close everything Friday at/after this time
+    fri_min = int(fri_flat[:2]) * 60 + int(fri_flat[3:]) if fri_flat else None
 
     for i in range(len(sig) - 1):
         if t[i].date() != day:
@@ -75,13 +79,15 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
             lo = l[i] if d == 1 else l[i] + spread[i]
             exit_px, why = None, None
             if (d == 1 and lo <= pos["sl"]) or (d == -1 and hi >= pos["sl"]):
-                exit_px, why = pos["sl"], "SL" if (pos["sl"] - pos["entry"]) * d < 0 else "BE/trail"
+                exit_px, why = pos["sl"] - d * slip, "SL" if (pos["sl"] - pos["entry"]) * d < 0 else "BE/trail"
             elif (d == 1 and hi >= pos["tp"]) or (d == -1 and lo <= pos["tp"]):
                 exit_px, why = pos["tp"], "TP"
             elif sess["close_all_at_end"] and not in_session(t[i], sess):
                 exit_px, why = (c[i] if d == 1 else c[i] + spread[i]), "session"
             elif max_hold and (t[i] - pos["time"]).total_seconds() + etf_sec >= max_hold:
                 exit_px, why = (c[i] if d == 1 else c[i] + spread[i]), "time"
+            elif fri_min is not None and t[i].weekday() == 4 and t[i].hour * 60 + t[i].minute >= fri_min:
+                exit_px, why = (c[i] if d == 1 else c[i] + spread[i]), "friday"
             if exit_px is not None:
                 pnl = (exit_px - pos["entry"]) * d * pos["lots"] * cs - bt["commission_per_lot"] * pos["lots"]
                 balance += pnl
@@ -96,6 +102,11 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
                 at_be = (pos["sl"] - be_px) * d >= 0
                 if r["breakeven_at_r"] > 0 and not at_be and fav >= r["breakeven_at_r"] * pos["R"]:
                     pos["sl"], at_be = be_px, True
+                if chand > 0:
+                    pos["best"] = max(pos.get("best", pos["entry"] * d), (hi if d == 1 else -lo) * 1.0)
+                    cand = (pos["best"] - chand * atr_v[i]) if d == 1 else (-pos["best"] + chand * atr_v[i])
+                    if (cand - pos["sl"]) * d > 0:
+                        pos["sl"] = cand
                 if r["trail_atr_mult"] > 0 and at_be:
                     ref = c[i] if d == 1 else c[i] + spread[i]
                     cand = ref - d * atr_v[i] * r["trail_atr_mult"]
@@ -117,12 +128,14 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
             nxt = i + 1
             if not in_session(t[nxt], sess):
                 continue
+            if fri_min is not None and t[nxt].weekday() == 4 and t[nxt].hour * 60 + t[nxt].minute >= fri_min - 60:
+                continue                                    # no new trades in the last hour before the flatten
             if day_entries >= r["max_trades_per_day"] or i - last_entry_i < r["cooldown_bars"]:
                 continue
             if spread[nxt] > r["max_spread_points"] * pt:
                 continue
             d = int(signal[i])
-            entry = o[nxt] + (spread[nxt] if d == 1 else 0.0)
+            entry = o[nxt] + (spread[nxt] if d == 1 else 0.0) + d * slip
             R = atr_v[i] * p["sl_atr_mult"]
             lots = math.floor(balance * r["risk_per_trade_pct"] / 100 / (R * cs) / 0.01) * 0.01
             if bt.get("fixed_lots"):          # mimics a demo account that always trades the min lot

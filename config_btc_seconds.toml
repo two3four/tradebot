@@ -17,7 +17,7 @@ name = "BTCUSDc"        # Exness cent BTC symbol
 magic = 20261211        # unique per bot
 entry_timeframe = "M1"  # placeholder; entry_seconds below is what is used
 entry_seconds = 60      # 1-minute bars built from ticks (tested best vs 10s / 30s)
-trend_timeframe = "M5"
+trend_timeframe = "H1"   # trend filter timeframe (G: only trade when the H1 trend is sideways)
 
 [strategy]
 type = "range_reversion"   # range bounce on 1-minute bars
@@ -25,7 +25,7 @@ bb_period = 20
 bb_std = 2.0
 rsi_buy_below = 45
 rsi_sell_above = 55
-only_when_sideways = false
+only_when_sideways = true   # G: skip when H1 is trending (tick test worst day -$5.50 vs -$25)
 flow_filter = true          # skip trades right after heavy OPPOSITE order flow on Binance (real volume)
 flow_vol_mult = 8           # heavy = volume >= 8x the median of the previous hour
 flow_imbalance = 0.3        # and at least 30% one-sided (taker buys vs taker sells)
@@ -49,6 +49,14 @@ min_atr = 0.0          # skip dead markets (price units, i.e. $)
 max_atr = 1000000          # skip news spikes
 
 [risk]
+# --- circuit breakers (guards.py) ---
+account_daily_loss_pct = 20      # ALL bots stop opening trades if the whole account is down 20% today
+stale_feed_seconds = 60          # no entries if the price feed froze
+max_bad_fills_per_day = 3        # stop for the day after 3 fills worse than max_slippage_points
+max_order_latency_ms = 3000      # warn on slow order round-trips
+news_move_atr = 4.0               # pause entries 10 min after a 60-second move > this x ATR
+news_pause_minutes = 10
+max_slippage_points = 3000        # $30.00 worse than asked = bad fill
 risk_per_trade_pct = 0.5    # % of balance lost if the stop is hit
 close_at_profit = 0          # off: the $0.05 close lost money in every test of this bot
 
@@ -60,9 +68,9 @@ max_open_positions = 3      # up to 3 trades at once (tick replay: ~66 trades/da
 max_spread_points = 2000    # skip entries when spread is wider (BTCUSDc: 1 point = $0.01)
 cooldown_bars = 0
 breakeven_at_r = 0.5        # move SL to entry once price is this many R in profit (0 = off)
-breakeven_offset_points = 200
+breakeven_offset_points = 5000   # lock +$0.50 at 0.01 lot (BTCUSDm point 0.01; $50 price move)
 trail_atr_mult = 0.0        # trail SL at ATR x this after breakeven (0 = off)
-max_hold_minutes = 30       # time stop
+max_hold_minutes = 0        # time stop off (user choice): trades close only at SL or TP
 deviation_points = 1500    # max slippage accepted on market orders
 
 [session]

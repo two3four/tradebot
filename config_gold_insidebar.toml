@@ -32,6 +32,14 @@ min_atr = 0.0           # no volatility filter (none in the research)
 max_atr = 1000.0
 
 [risk]
+# --- circuit breakers (guards.py) ---
+account_daily_loss_pct = 20      # ALL bots stop opening trades if the whole account is down 20% today
+stale_feed_seconds = 60          # no entries if the price feed froze
+max_bad_fills_per_day = 3        # stop for the day after 3 fills worse than max_slippage_points
+max_order_latency_ms = 3000      # warn on slow order round-trips
+news_move_atr = 3.0               # pause entries 10 min after a 60-second move > this x ATR
+news_pause_minutes = 10
+max_slippage_points = 300        # $0.30 worse than asked = bad fill
 breakeven_at_r = 1.0
 breakeven_offset_points = 100
 trail_atr_mult = 2.5
@@ -48,6 +56,7 @@ cooldown_bars = 0
 deviation_points = 200
 
 [session]
+flatten_friday_at = "20:45"   # weekend-gap protection: close Friday 20:45 UTC, no entries after 19:45 (walk-forward check: #8 +$6.38 vs +$5.14/day without)
 # Broker server time (Exness = UTC).
 trade_start = "00:00"
 trade_end = "23:59"

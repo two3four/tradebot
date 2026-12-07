@@ -16,6 +16,7 @@ from datetime import datetime, timedelta
 import MetaTrader5 as mt5
 import pandas as pd
 
+import guards
 import mt5_client as mc
 import orderflow
 from paper import PaperBook
@@ -44,6 +45,7 @@ class Bot:
         self.halted_day = None
         self.last_atr = None
         self.paper = None
+        self.fills = None
         if dry_run:   # dry run = paper trading on live prices with a virtual balance
             # separate paper books per account kind, so cent (USC) and USD numbers never mix
             suffix = "_paper.json" if mc.is_cent(mt5.account_info()) else "_paper_usd.json"
@@ -118,7 +120,12 @@ class Bot:
         info = mt5.symbol_info(self.sym)
         if info.spread > self.r["max_spread_points"]:
             return f"spread {info.spread} > {self.r['max_spread_points']}"
-        return None
+        if self.fills is None:
+            self.fills = guards.FillMonitor(self.r, info.point)
+        return (guards.rollover_window(now, self.sess) or guards.pre_weekend(now, self.sess)
+                or guards.stale_feed(self.sym, self.r) or guards.news_spike(self.sym, self.last_atr, self.r)
+                or self.fills.blocked(midnight.date())
+                or (None if self.paper else guards.account_kill_switch(self.r, self._epoch(midnight))))
 
     # ------------------------------------------------------------------ entries
     def second_bars(self, count: int = 400) -> pd.DataFrame:
@@ -222,7 +229,16 @@ class Bot:
         if self.dry:
             log.info("[dry-run] order not sent")
             return
-        res = mc.open_market(self.sym, direction, lots, sl, tp, self.magic, self.r["deviation_points"])
+        # idempotency: never enter twice for the same signal bar (e.g. after a restart or a slow confirmation)
+        tag = f"b{self.magic % 100}-{int(pd.Timestamp(bar_time).timestamp()) % 10**8}"
+        if any(getattr(p, "comment", "") == tag for p in mc.my_positions(self.sym, self.magic)):
+            log.warning("Order for bar %s already open (%s) - not sending a duplicate", bar_time, tag)
+            return
+        t_send = time.perf_counter()
+        res = mc.open_market(self.sym, direction, lots, sl, tp, self.magic, self.r["deviation_points"], comment=tag)
+        latency_ms = (time.perf_counter() - t_send) * 1000
+        if res is not None and res.retcode == mt5.TRADE_RETCODE_DONE and self.fills is not None:
+            self.fills.record(datetime.utcnow().date(), price, res.price, direction, latency_ms)
         if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
             log.error("Order failed: %s %s", getattr(res, "retcode", None), getattr(res, "comment", ""))
         else:
@@ -282,6 +298,14 @@ class Bot:
         tick = mt5.symbol_info_tick(self.sym)
         now = mc.server_now(self.sym)
 
+        if guards.friday_flatten_due(now, self.sess):
+            for p in positions:
+                log.info("Weekend protection: Friday %s flatten - closing ticket %s", self.sess["flatten_friday_at"], p.ticket)
+                if not self.dry:
+                    res = mc.close_position(p, self.r["deviation_points"])
+                    if res is None or res.retcode != mt5.TRADE_RETCODE_DONE:
+                        log.error("Close failed: %s", getattr(res, "comment", mt5.last_error()))
+            return
         if self.sess["close_all_at_end"] and not in_session(now, self.sess):
             for p in positions:
                 log.info("Session over - closing ticket %s", p.ticket)
@@ -422,6 +446,7 @@ class Bot:
             try:
                 mc.ensure_connected(self.cfg)
                 self.manage()
+                guards.stale_feed(self.sym, self.r)          # keeps the feed-freshness tracker current
                 if self.sec:   # seconds mode: a new bucket every `sec` seconds of server time
                     tk = mt5.symbol_info_tick(self.sym)
                     bar = [{"time": (tk.time // self.sec) * self.sec}] if tk else None
