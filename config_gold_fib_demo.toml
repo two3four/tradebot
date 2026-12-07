@@ -1,0 +1,83 @@
+# BOT #11 DEMO COPY - GOLD FIBONACCI PULLBACK (M1, all hours) - DEMO account, 0.01 lot.
+# Last confirmed 1-min swing (5 bars each side) of at least 5x ATR -> wait for a pullback that reaches the 61.8%
+# retracement, closes back beyond 50% and closes in the trend direction. Stop just past the swing start (100%),
+# target at the -27.2% extension. Each swing gives one trade at most.
+# Research (fibtl.py / fibcheck.py, 89 days of M1): 108 trades (~1.2/day), 55% win, +0.20R/trade,
+# +15.8R train / +6.2R unseen, 5/5 months up, best 00-07 UTC. Small sample - started at small size.
+
+[mt5]
+demo_only = true   # DEMO account only (fake money) - runs on the test MT5 copy
+terminal_path = "C:/MT5_test/terminal64.exe"   # second MT5 copy logged into the DEMO account
+portable = true
+login = 0
+password = ""
+server = ""
+allowed_login = 0
+
+[symbol]
+name = "XAUUSDc"        # auto-maps to XAUUSDm on the Exness demo
+magic = 20261216        # unique per bot (demo copy of #11)
+entry_timeframe = "M1"
+trend_timeframe = "H1"
+
+[strategy]
+type = "fib_pullback"
+fib_pivot = 5           # a swing high/low needs 5 one-minute bars on each side
+fib_leg_atr = 5.0       # swing must be >= 5 x ATR
+fib_deep = 0.618        # pullback must reach the 61.8% retracement ...
+fib_close = 0.5         # ... and the bar must close back beyond 50%
+fib_stop = 1.0          # stop just past 100% (the swing start) + 0.1 x ATR
+fib_target = -0.272     # target at the -27.2% extension
+sl_atr_mult = 3.0       # not used for #11 (stop/target come from the Fibonacci levels)
+rr = 1.0
+trend_ema_fast = 50
+trend_ema_slow = 200
+rsi_period = 14
+atr_period = 14
+min_atr = 0.0
+max_atr = 1000.0
+
+[risk]
+max_losses_per_day = 3          # stop for the day after 3 losing trades (test: worst day about halved, profit same)
+# --- circuit breakers (guards.py) ---
+account_daily_loss_pct = 20      # ALL bots stop opening trades if the whole account is down 20% today
+stale_feed_seconds = 60          # no entries if the price feed froze
+max_bad_fills_per_day = 3        # stop for the day after 3 fills worse than max_slippage_points
+max_order_latency_ms = 3000      # warn on slow order round-trips
+news_move_atr = 0                 # off (not in the test)
+news_pause_minutes = 10
+max_slippage_points = 300        # $0.30 worse than asked = bad fill
+breakeven_at_r = 0.0            # none: fixed stop and target, as tested
+breakeven_offset_points = 100
+trail_atr_mult = 0.0
+max_hold_minutes = 0
+risk_per_trade_pct = 0.5    # user choice: small real size, same as #8 (~1.2 USDT per stop now)
+min_lot_on_demo = true
+close_at_profit = 0
+max_daily_loss_pct = 25.0   # stop for the day if down 25% (closed + floating)
+stop_if_equity_below = 10000  # USC ($100) - auto-converted on a USD account
+max_trades_per_day = 60
+max_open_positions = 1
+max_spread_points = 600     # skip entries when spread > $0.60
+cooldown_bars = 0
+deviation_points = 200
+
+[session]
+flatten_friday_at = "20:45"   # weekend-gap protection: close Friday 20:45 UTC, no entries after 19:45 (walk-forward check: #8 +$6.38 vs +$5.14/day without)
+# Broker server time (Exness = UTC).
+trade_start = "00:00"
+trade_end = "23:59"
+close_all_at_end = false
+friday_cutoff = "20:00"
+weekends = false
+
+[backtest]
+initial_balance = 20000   # $200 in cents
+commission_per_lot = 0.0    # round-turn, account currency
+contract_size = 100         # oz per lot (check symbol spec in MT5)
+point = 0.001
+default_spread_points = 200 # used when the data has no spread column
+
+[paper]
+# Virtual balance used in dry run (account currency: 20000 USC = $200)
+start_balance = 20000

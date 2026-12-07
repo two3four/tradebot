@@ -39,6 +39,10 @@ BOTS = {
                    "log": "bot_gold_micro.log", "status": "status_gold_micro.json", "demo_only": True},
     "gold_fib": {"title": "#11 Gold - Fibonacci pullback (M1, all day)", "config": "config_gold_fib.toml",
                  "log": "bot_gold_fib.log", "status": "status_gold_fib.json"},
+    "gold_fib_demo": {"title": "#11 DEMO - Fibonacci pullback (M1, all day)", "config": "config_gold_fib_demo.toml",
+                      "log": "bot_gold_fib_demo.log", "status": "status_gold_fib_demo.json", "demo_only": True},
+    "gold_burst": {"title": "#12 DEMO - activity-pump scalper (1s, all day)", "config": "config_gold_burst_demo.toml",
+                   "log": "bot_gold_burst.log", "status": "status_gold_burst.json", "demo_only": True},
 }
 SETTINGS = {  # dashboard field -> (config key, multiplier from dashboard units to config units)
     "risk_pct": ("risk_per_trade_pct", 1),

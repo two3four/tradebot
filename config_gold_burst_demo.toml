@@ -1,0 +1,76 @@
+# BOT #12 GOLD ACTIVITY-PUMP SCALPER - DEMO ONLY, 0.01 lot, 24 hours Mon-Fri. Checks every second (tick_burst.py).
+# When ticks in the last 10 s reach 3x the normal rate AND price moved >= $0.30 in those 10 s, trade WITH the move.
+# Stop $3, target $6. Tick test (reason_test.py, 21 days): ~20 trades/day, 36% win (needs 33%), +$4.86/day at
+# 0.01 lot, +54 train / +48 unseen, worst day -$27. Small edge, short data - demo first.
+
+[mt5]
+demo_only = true   # live orders only ever go to a DEMO account (fake money)
+terminal_path = "C:/MT5_test/terminal64.exe"   # second MT5 copy logged into the DEMO account
+portable = true        # that copy runs in portable mode (its data lives in C:/MT5_test)
+login = 0
+password = ""
+server = ""
+allowed_login = 0
+
+[symbol]
+name = "XAUUSDc"        # auto-maps to XAUUSDm on the Exness demo
+magic = 20261217        # unique per bot
+entry_timeframe = "M1"
+trend_timeframe = "H1"
+entry_seconds = 1       # evaluate every second
+
+[strategy]
+type = "tick_burst"
+burst_mult = 3.0        # ticks in the last 10 s >= 3 x the normal rate (last 10 minutes)
+burst_move = 0.3        # ... and price moved at least $0.30 in those 10 s -> trade with the move
+burst_sl = 3.0          # stop $3
+burst_tp = 6.0          # target $6 (1:2)
+trend_ema_fast = 50
+trend_ema_slow = 200
+rsi_period = 14
+atr_period = 14
+min_atr = 0.0
+max_atr = 1000.0
+sl_atr_mult = 1.0
+rr = 2.0
+
+[risk]
+max_losses_per_day = 0          # off: ~60 trades a day, about half lose by design
+max_daily_loss_pct = 15.0       # this bot stops for the day at -15% (before the 20% whole-account switch stops #7/#8 too)
+account_daily_loss_pct = 20
+stale_feed_seconds = 60
+max_bad_fills_per_day = 10      # many trades a day: allow more slips before halting
+max_order_latency_ms = 3000
+news_move_atr = 0               # off (not in the test; 1-min ATR is small, it would pause constantly)
+max_slippage_points = 300
+breakeven_at_r = 0.0
+breakeven_offset_points = 0
+trail_atr_mult = 0.0
+max_hold_minutes = 0
+risk_per_trade_pct = 0.5
+min_lot_on_demo = true          # demo: 0.01 lot, as tested
+close_at_profit = 0
+stop_if_equity_below = 10000    # USC ($100) - auto-converted on a USD account
+max_trades_per_day = 150
+max_open_positions = 1
+max_spread_points = 600
+cooldown_bars = 10              # 10 s after an entry
+deviation_points = 200
+
+[session]
+flatten_friday_at = "20:45"
+trade_start = "00:00"   # all day (test covered all hours)
+trade_end = "23:59"
+close_all_at_end = false
+friday_cutoff = "20:00"
+weekends = false
+
+[backtest]
+initial_balance = 20000
+commission_per_lot = 0.0
+contract_size = 100
+point = 0.001
+default_spread_points = 200
+
+[paper]
+start_balance = 20000

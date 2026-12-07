@@ -20,6 +20,7 @@ import guards
 import micro_scalp
 import mt5_client as mc
 import orderflow
+import tick_burst
 from paper import PaperBook
 from settings import TF_SECONDS, in_session, load_config
 from strategy import compute_signals
@@ -181,6 +182,35 @@ class Bot:
         log.info("%s setup: %s", side, why)
         self.enter(direction, atr, stamp)
 
+    def evaluate_burst(self) -> None:
+        """Bot #12: activity-pump scalper checked every second from the last 11 minutes of live ticks."""
+        now_s = mt5.symbol_info_tick(self.sym).time
+        ticks = mt5.copy_ticks_from(self.sym, now_s - 660, 500000, mt5.COPY_TICKS_ALL)
+        if ticks is None or len(ticks) < 100:
+            self.last_event = "waiting for ticks"
+            return
+        sec = tick_burst.per_second(pd.DataFrame(ticks))
+        direction, why = tick_burst.signal(sec, now_s, self.p)
+        stamp = pd.Timestamp(int(now_s) - 1, unit="s")
+        if direction == 0:
+            self.last_event = f"checked {stamp:%H:%M:%S}: no setup - {why}"
+            return
+        side = "BUY" if direction == 1 else "SELL"
+        reason = self.risk_gate(mc.server_now(self.sym))
+        if reason:
+            last = getattr(self, "_skip_log", ("", 0.0))
+            if reason != "max open positions" and (reason != last[0] or time.time() - last[1] > 300):
+                log.info("%s signal at %s ignored: %s", side, stamp, reason)
+                self._skip_log = (reason, time.time())
+            self.last_event = f"{side} signal skipped: {reason}"
+            return
+        log.info("%s setup: %s", side, why)
+        tick = mt5.symbol_info_tick(self.sym)
+        px = tick.ask if direction == 1 else tick.bid
+        sl_d, tp_d = float(self.p.get("burst_sl", 3.0)), float(self.p.get("burst_tp", 6.0))
+        self.last_atr = sl_d
+        self.enter(direction, sl_d, stamp, (px - direction * sl_d, px + direction * tp_d))
+
     def reentry_gate(self, now: datetime) -> str | None:
         """Safety checks for a lock re-entry (no session/cooldown check: the setup was already taken)."""
         acc = mt5.account_info()
@@ -200,6 +230,8 @@ class Bot:
     def evaluate(self) -> None:
         if self.p.get("type") == "micro_pullback_ticks":
             return self.evaluate_micro()
+        if self.p.get("type") == "tick_burst":
+            return self.evaluate_burst()
         if self.sec:
             entry = self.second_bars()
         else:
