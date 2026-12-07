@@ -131,3 +131,21 @@ The out-of-sample period is 40 days for the M1 bots and 120 days for the M5 bots
 4. **#6 BTC:** keep on demo. Expect about $1–2/day, not $6+.
 5. Re-run `validate.py` monthly as new data comes in. A bot whose walk-forward goes negative two months running
    gets stopped.
+
+## 7. Machine learning (LightGBM, as used by many GitHub gold bots) — rejected
+
+**Setup:** `ml_gold.py`.
+- About 30 closed-bar features.
+- Label: did +1.5×ATR come before −1.5×ATR, after spread?
+- Walk-forward training, with the entry threshold chosen on held-back training data.
+- Trades run through the same backtester: real spread, $0.03 slippage, Friday flatten.
+
+**Result:** on unseen weeks the model's AUC averaged **about 0.50**, which is coin-flip.
+
+| Model | Unseen days | Trades | $/day (0.01 lot) | Worst day | PF |
+|---|---|---|---|---|---|
+| LightGBM M5 | 120 | 707 | −0.93 | −132 | 0.96 |
+| LightGBM M1 | 40 | 331 | −2.92 | −37 | 0.82 |
+
+The model found patterns in the training weeks (inner-validation profit up to +$93) that weren't there in the next
+weeks. That is exactly how ML bots with great published backtests fail live. **Not adopted.**

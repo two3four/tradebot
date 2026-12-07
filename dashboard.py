@@ -31,10 +31,12 @@ BOTS = {
                      "log": "bot_btc_breakout.log", "status": "status_btc_breakout.json", "demo_only": True},
     "btc_seconds": {"title": "#6 Bitcoin - 1-min range (tuned)", "config": "config_btc_seconds.toml",
                     "log": "bot_btc_seconds.log", "status": "status_btc_seconds.json", "demo_only": True},
-    "gold_fade": {"title": "#7 Gold - fade big candle (M1, NY)", "config": "config_gold_fade.toml",
-                  "log": "bot_gold_fade.log", "status": "status_gold_fade.json", "demo_only": True},
-    "gold_insidebar": {"title": "#8 Gold - inside-bar break (M5)", "config": "config_gold_insidebar.toml",
-                       "log": "bot_gold_insidebar.log", "status": "status_gold_insidebar.json", "demo_only": True},
+    "gold_fade": {"title": "#7 Gold - fade big candle (M1, 12-18 UTC)", "config": "config_gold_fade.toml",
+                  "log": "bot_gold_fade.log", "status": "status_gold_fade.json"},
+    "gold_insidebar": {"title": "#8 Gold - inside-bar break (M5, all day)", "config": "config_gold_insidebar.toml",
+                       "log": "bot_gold_insidebar.log", "status": "status_gold_insidebar.json"},
+    "gold_micro": {"title": "#10 Gold - micro-pullback (1s, 12-16 UTC, DEMO)", "config": "config_gold_micro.toml",
+                   "log": "bot_gold_micro.log", "status": "status_gold_micro.json", "demo_only": True},
 }
 SETTINGS = {  # dashboard field -> (config key, multiplier from dashboard units to config units)
     "risk_pct": ("risk_per_trade_pct", 1),

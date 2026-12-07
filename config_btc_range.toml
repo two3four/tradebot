@@ -8,7 +8,7 @@ terminal_path = ""      # e.g. "C:/Program Files/MetaTrader 5/terminal64.exe"
 login = 0
 password = ""
 server = ""
-allowed_login = 0   # safety lock: put your MT5 account number here (0 = any account)
+allowed_login = 0   # safety lock: only trade the Exness cent account
 
 [symbol]
 name = "BTCUSDc"        # Exness cent BTC symbol

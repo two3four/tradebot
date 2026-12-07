@@ -17,6 +17,7 @@ import MetaTrader5 as mt5
 import pandas as pd
 
 import guards
+import micro_scalp
 import mt5_client as mc
 import orderflow
 from paper import PaperBook
@@ -125,6 +126,7 @@ class Bot:
         return (guards.rollover_window(now, self.sess) or guards.pre_weekend(now, self.sess)
                 or guards.stale_feed(self.sym, self.r) or guards.news_spike(self.sym, self.last_atr, self.r)
                 or self.fills.blocked(midnight.date())
+                or (None if self.paper else guards.losses_today(self.magic, self._epoch(midnight), self.r))
                 or (None if self.paper else guards.account_kill_switch(self.r, self._epoch(midnight))))
 
     # ------------------------------------------------------------------ entries
@@ -143,7 +145,37 @@ class Bot:
         bars = bars.iloc[:-1].dropna().reset_index().rename(columns={"index": "time", "time_msc": "time"})
         return bars
 
+    def evaluate_micro(self) -> None:
+        """Bot #10: gold micro-pullback checked every second from the last hour of live ticks."""
+        now_s = mt5.symbol_info_tick(self.sym).time
+        ticks = mt5.copy_ticks_from(self.sym, now_s - 3600, 500000, mt5.COPY_TICKS_ALL)
+        if ticks is None or len(ticks) < 100:
+            self.last_event = "waiting for ticks"
+            return
+        sec = micro_scalp.per_second(pd.DataFrame(ticks))
+        m1 = mc.rates(self.sym, "M1", 300, start_pos=1)                      # closed 1-minute bars
+        atr, reg = micro_scalp.atr_minutes(m1)
+        self.last_atr = atr
+        direction, why = micro_scalp.signal(sec, atr, reg, self.p)
+        stamp = pd.Timestamp(int(sec.index[-1]), unit="s")
+        if direction == 0:
+            self.last_event = f"checked {stamp:%H:%M:%S}: no setup - {why}"
+            return
+        side = "BUY" if direction == 1 else "SELL"
+        reason = self.risk_gate(mc.server_now(self.sym))
+        if reason:
+            last = getattr(self, "_skip_log", ("", 0.0))                      # checked every second: log a reason
+            if reason != "max open positions" and (reason != last[0] or time.time() - last[1] > 300):   # at most every 5 min
+                log.info("%s signal at %s ignored: %s", side, stamp, reason)
+                self._skip_log = (reason, time.time())
+            self.last_event = f"{side} signal skipped: {reason}"
+            return
+        log.info("%s setup: %s", side, why)
+        self.enter(direction, atr, stamp)
+
     def evaluate(self) -> None:
+        if self.p.get("type") == "micro_pullback_ticks":
+            return self.evaluate_micro()
         if self.sec:
             entry = self.second_bars()
         else:
@@ -207,7 +239,17 @@ class Bot:
         risk_money = balance * self.r["risk_per_trade_pct"] / 100
         otype = mt5.ORDER_TYPE_BUY if direction == 1 else mt5.ORDER_TYPE_SELL
         min_lot_ok = mc.is_demo() and self.r.get("min_lot_on_demo", True)   # never on a real account
-        lots = mc.calc_lots(self.sym, otype, price, sl, risk_money, allow_min_lot=min_lot_ok)
+        fixed = self.r.get("fixed_lots_real_cent", 0)
+        if fixed and not self.paper and not mc.is_demo() and mc.is_cent(mt5.account_info()):
+            # user's choice: same $ size as demo (1.00 cent lot = 0.01 standard lot), real cent account only
+            if mt5.account_info().balance < self.r.get("fixed_lots_need_balance", 0):   # e.g. only $200 deposited
+                fixed = self.r.get("fixed_lots_small_account", fixed)
+            step = info.volume_step
+            lots = round(min(max(round(fixed / step) * step, info.volume_min), info.volume_max), 8)
+            risk_money = abs(mt5.order_calc_profit(otype, self.sym, lots, price, sl) or 0)
+            log.info("Fixed size %.2f lots on the real cent account (loss at SL %.2f)", lots, risk_money)
+        else:
+            lots = mc.calc_lots(self.sym, otype, price, sl, risk_money, allow_min_lot=min_lot_ok)
         if lots <= 0:
             return
         quick = self.quick_profit()

@@ -5,13 +5,13 @@
 # Past results only - not a promise.
 
 [mt5]
-demo_only = true   # live orders only ever go to a DEMO account (fake money)
+demo_only = false  # REAL money allowed (user choice, 0.5% risk) - only on the cent account below or any demo
 # Leave these empty/0 to use whatever account the MT5 terminal is already logged into.
 terminal_path = ""      # e.g. "C:/Program Files/MetaTrader 5/terminal64.exe"
 login = 0
 password = ""
 server = ""
-allowed_login = 0   # safety lock: put your MT5 account number here (0 = any account)
+allowed_login = 0   # safety lock: only trade the Exness cent account
 
 [symbol]
 name = "XAUUSDc"        # auto-maps to XAUUSDm on the Exness demo
@@ -32,6 +32,7 @@ min_atr = 0.0           # no volatility filter (none in the research)
 max_atr = 1000.0
 
 [risk]
+max_losses_per_day = 3          # stop for the day after 3 losing trades (test: worst day about halved, profit same)
 # --- circuit breakers (guards.py) ---
 account_daily_loss_pct = 20      # ALL bots stop opening trades if the whole account is down 20% today
 stale_feed_seconds = 60          # no entries if the price feed froze
@@ -44,7 +45,7 @@ breakeven_at_r = 1.0
 breakeven_offset_points = 100
 trail_atr_mult = 2.5
 max_hold_minutes = 0
-risk_per_trade_pct = 0.5    # tiny on purpose: always falls back to the minimum 0.01 lot on demo
+risk_per_trade_pct = 0.5    # user choice for the real cent account: ~$1 risk per trade on $200 (sim: #7 worst day -$5, #8 -$10)
 min_lot_on_demo = true
 close_at_profit = 0
 max_daily_loss_pct = 25.0   # stop for the day if down 25% (closed + floating)

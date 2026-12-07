@@ -112,6 +112,19 @@ def account_kill_switch(r: dict, server_midnight_epoch: float) -> str | None:
     return None
 
 
+def losses_today(magic: int, server_midnight_epoch: float, r: dict) -> str | None:
+    """Stop this bot for the day after max_losses_per_day losing trades (tested: worst days about halved for
+    #7 and #8 with 3, profit about unchanged, in both halves of the data)."""
+    n = r.get("max_losses_per_day", 0)
+    if not n:
+        return None
+    now = datetime.now()
+    deals = mt5.history_deals_get(now - timedelta(days=3), now + timedelta(days=2)) or []
+    lost = sum(1 for d in deals if d.magic == magic and d.time >= server_midnight_epoch and d.entry in (1, 3)
+               and d.profit + d.commission + d.swap + d.fee < 0)
+    return f"{lost} losing trades today (limit {n}) - done for today" if lost >= n else None
+
+
 class FillMonitor:
     """Counts bad fills (slippage beyond max_slippage_points) per day and times order round-trips."""
 

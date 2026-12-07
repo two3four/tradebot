@@ -60,6 +60,7 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
     equity_curve, trades = [], []
     pos = None
     day, day_start_bal, day_entries, halted = None, balance, 0, False
+    day_losses, max_losses = 0, r.get("max_losses_per_day", 0)   # stop for the day after N losing trades
     last_entry_i = -10**9
     be_off = r["breakeven_offset_points"] * pt
     slip = r.get("slippage_points", 0) * pt              # adverse fill on entries and stop exits
@@ -70,6 +71,7 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
     for i in range(len(sig) - 1):
         if t[i].date() != day:
             day, day_start_bal, day_entries, halted = t[i].date(), balance, 0, False
+            day_losses = 0
 
         # ---- manage open position on bar i ----
         if pos is not None:
@@ -91,6 +93,10 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
             if exit_px is not None:
                 pnl = (exit_px - pos["entry"]) * d * pos["lots"] * cs - bt["commission_per_lot"] * pos["lots"]
                 balance += pnl
+                if pnl < 0:
+                    day_losses += 1
+                    if max_losses and day_losses >= max_losses:
+                        halted = True
                 trades.append({**{k: pos[k] for k in ("time", "dir", "entry", "lots", "R")},
                                "exit_time": t[i], "exit": exit_px, "reason": why, "pnl": pnl,
                                "r_mult": (exit_px - pos["entry"]) * d / pos["R"]})

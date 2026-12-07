@@ -1,0 +1,76 @@
+# BOT #10 GOLD MICRO-PULLBACK SCALPER - DEMO ONLY. Checks gold every second from live ticks (micro_scalp.py).
+# Buys a dip under the 15-second EMA inside a 60s>300s micro up-trend when ticks turn back up (sells the mirror).
+# Stop and target 2 x 1-minute ATR. Tick test (seconds_lab.py, 864 combos, chosen on week 1, checked on week 2):
+# about 60 trades/day, ~6 min each, +$16.50/day at 0.01 lot with $0.03 slippage, worst day -$81. Only 19 days of
+# data and the best of many tries - demo first.
+
+[mt5]
+demo_only = true   # live orders only ever go to a DEMO account (fake money)
+terminal_path = ""
+login = 0
+password = ""
+server = ""
+allowed_login = 0
+
+[symbol]
+name = "XAUUSDc"        # auto-maps to XAUUSDm on the Exness demo
+magic = 20261214        # unique per bot
+entry_timeframe = "M1"
+trend_timeframe = "H1"
+entry_seconds = 1       # evaluate every second
+
+[strategy]
+type = "micro_pullback_ticks"
+imbalance = 0.2         # last 10 s of ticks must lean this much toward the trade
+spread_vs_median = 1.2  # skip when spread > 1.2 x the last hour's median
+atr_reg_min = 0.7       # skip when 1-min ATR < 0.7 x or > 1.5 x its 4-hour average
+atr_reg_max = 1.5
+sl_atr_mult = 2.0       # stop = 2 x 1-minute ATR
+rr = 1.0                # target = stop distance (2 x ATR)
+trend_ema_fast = 50
+trend_ema_slow = 200
+rsi_period = 14
+atr_period = 14
+min_atr = 0.0
+max_atr = 1000.0
+
+[risk]
+max_losses_per_day = 0          # off: ~60 trades a day, about half lose by design
+max_daily_loss_pct = 15.0       # this bot stops for the day at -15% (before the 20% whole-account switch stops #7/#8 too)
+account_daily_loss_pct = 20
+stale_feed_seconds = 60
+max_bad_fills_per_day = 10      # many trades a day: allow more slips before halting
+max_order_latency_ms = 3000
+news_move_atr = 0               # off (not in the test; 1-min ATR is small, it would pause constantly)
+max_slippage_points = 300
+breakeven_at_r = 0.0
+breakeven_offset_points = 0
+trail_atr_mult = 0.0
+max_hold_minutes = 0
+risk_per_trade_pct = 0.5
+min_lot_on_demo = true          # demo: 0.01 lot, as tested
+close_at_profit = 0
+stop_if_equity_below = 10000    # USC ($100) - auto-converted on a USD account
+max_trades_per_day = 150
+max_open_positions = 1
+max_spread_points = 600
+cooldown_bars = 10              # 10 s after an entry (entry_seconds = 1)
+deviation_points = 200
+
+[session]
+flatten_friday_at = "20:45"
+trade_start = "12:00"   # London-New York overlap only: 3-week tick test +$10/day, 13/15 days up, every week positive
+trade_end = "16:00"     # (all-hours version had a losing week) - seconds_lab2.py / lab2_stress.py
+close_all_at_end = false
+friday_cutoff = "20:00"
+weekends = false
+
+[backtest]
+initial_balance = 20000
+commission_per_lot = 0.0
+contract_size = 100
+point = 0.001
+default_spread_points = 200
+
+[paper]
+start_balance = 20000
