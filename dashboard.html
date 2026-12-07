@@ -55,7 +55,7 @@
   <h1>Scalper Dashboard</h1>
   <span id="clock" style="color:var(--muted)"></span>
   <a href="/logout" style="color:var(--muted);font-size:.9em">Sign out</a>
-  <div class="goal">Today, all bots: <b id="goalText">$0.00 / $5.00</b><div class="bar"><i id="goalBar"></i></div></div>
+  <div class="goal">Today: <b id="goalText">0.00 / 5.00 USDT</b><div class="bar"><i id="goalBar"></i></div></div>
 </header>
 <nav id="tabs"></nav>
 <main id="view"><div class="empty">Loading…</div></main>
@@ -64,8 +64,9 @@
 const GOAL_USD = 5;
 let state = {}, active = "gold", formDirty = false;
 
-const usd = v => (v < 0 ? "-$" : "$") + Math.abs(v).toFixed(2);
+const usd = v => (v < 0 ? "-" : "") + Math.abs(v).toFixed(2) + " USDT";   // 1 USD = 100 USC = about 1 USDT
 const toUsd = (v, cur) => cur && cur.toUpperCase().startsWith("US") && cur.toUpperCase() !== "USD" ? v / 100 : v; // USC -> USD
+const px = v => typeof v === "number" ? v.toFixed(2) : v;   // prices: 2 decimals
 const cls = v => v > 0 ? "pos" : v < 0 ? "neg" : "";
 const esc = s => String(s).replace(/[&<>]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 
@@ -96,13 +97,15 @@ function renderTabs() {
 }
 
 function renderGoal() {
-  let today = 0;
+  let today = 0, demo = 0;   // real money and demo (fake money) kept apart
   for (const b of Object.values(state)) {
     const s = b.status; if (!s || !b.running) continue;
     const src = s.paper || s;   // paper numbers in dry run
-    today += toUsd(src.today_closed_pnl + src.floating_pnl, s.currency);
+    const v = toUsd(src.today_closed_pnl + src.floating_pnl, s.currency);
+    if (b.demo_only || s.paper) demo += v; else today += v;
   }
-  document.getElementById("goalText").innerHTML = `<span class="${cls(today)}">${usd(today)}</span> / $${GOAL_USD.toFixed(2)}`;
+  document.getElementById("goalText").innerHTML = `REAL <span class="${cls(today)}">${usd(today)}</span> / ${GOAL_USD.toFixed(2)} USDT` +
+    (demo ? ` <span style="opacity:.6">· demo ${usd(demo)}</span>` : "");
   document.getElementById("goalBar").style.width = Math.max(0, Math.min(100, today / GOAL_USD * 100)) + "%";
 }
 
@@ -147,15 +150,17 @@ function render() {
     : `<div class="card"><div class="k">Status</div><div class="v" style="font-size:16px">No data yet – start the bot</div></div>`;
 
   const positions = s && P.positions.length ? `<table><tr><th>Side</th><th>Lots</th><th>Open</th><th>SL</th><th>TP</th><th>P/L</th></tr>${
-      P.positions.map(p => `<tr><td>${p.side}</td><td>${p.lots}</td><td>${p.open}</td><td>${p.sl}</td><td>${p.tp}</td><td class="${cls(p.profit)}">${usd(toUsd(p.profit, cur))}</td></tr>`).join("")
+      P.positions.map(p => `<tr><td>${p.side}</td><td>${p.lots}</td><td>${px(p.open)}</td><td>${px(p.sl)}</td><td>${px(p.tp)}</td><td class="${cls(p.profit)}">${usd(toUsd(p.profit, cur))}</td></tr>`).join("")
     }</table>` : `<div class="empty">No open trades${tag}</div>`;
   // every open trade on the MT5 account, from whichever bot reported most recently
-  const live = Object.values(state).filter(x => x.status && x.status.account_positions && !x.status.dry_run)
+  // this tab's own account first (#10 runs on a different MT5 account than #7/#8)
+  const live = (s && s.account_positions && !s.dry_run) ? b :
+               Object.values(state).filter(x => x.status && x.status.account_positions && !x.status.dry_run)
                      .sort((a, b2) => a.status_age - b2.status_age)[0];
   const owner = mg => { const o = Object.values(state).find(x => x.magic === mg); return o ? o.title : mg === 20261299 ? "Test trade" : (mg ? `other (tag ${mg})` : "You (manual)"); };
   const allPos = live ? (live.status.account_positions.length
     ? `<table><tr><th>Placed by</th><th>Symbol</th><th>Side</th><th>Lots</th><th>Open</th><th>SL</th><th>TP</th><th>P/L</th></tr>${
-        live.status.account_positions.map(p => `<tr><td>${esc(owner(p.magic))}${p.comment ? " · " + esc(p.comment) : ""}</td><td>${esc(p.symbol)}</td><td>${p.side}</td><td>${p.lots}</td><td>${p.open}</td><td>${p.sl}</td><td>${p.tp}</td><td class="${cls(p.profit)}">${usd(toUsd(p.profit, live.status.currency))}</td></tr>`).join("")
+        live.status.account_positions.map(p => `<tr><td>${esc(owner(p.magic))}${p.comment ? " · " + esc(p.comment) : ""}</td><td>${esc(p.symbol)}</td><td>${p.side}</td><td>${p.lots}</td><td>${px(p.open)}</td><td>${px(p.sl)}</td><td>${px(p.tp)}</td><td class="${cls(p.profit)}">${usd(toUsd(p.profit, live.status.currency))}</td></tr>`).join("")
       }</table>` : `<div class="empty">No open trades on the MT5 account</div>`) : "";
   const allCard = live ? `<div class="card" style="margin-bottom:16px"><h2>All trades on the MT5 account</h2>${allPos}</div>` : "";
   const history = s && s.paper ? `<div class="card" style="margin-bottom:16px"><h2>Paper trade history</h2>${
@@ -167,9 +172,9 @@ function render() {
   const settingsHtml = `
     <label>Risk per trade (%)</label><input type="number" id="f_risk" step="0.1" min="0.1" max="20" value="${st.risk_pct}">
     <label>Daily loss limit (%)</label><input type="number" id="f_dl" step="1" min="1" value="${st.max_daily_loss_pct}">
-    <label>Stop for the day at profit ($, 0 = off)</label><input type="number" id="f_tgt" step="1" min="0" value="${st.daily_target_usd}">
+    <label>Stop for the day at profit (USDT, 0 = off)</label><input type="number" id="f_tgt" step="1" min="0" value="${st.daily_target_usd}">
     <div class="hint">In backtests, stopping at +$5 cut average profit roughly in half: big days pay for the losing ones.</div>
-    <label>Stop trading if account falls below ($, 0 = off)</label><input type="number" id="f_floor" step="10" min="0" value="${st.equity_floor_usd}">
+    <label>Stop trading if account falls below (USDT, 0 = off)</label><input type="number" id="f_floor" step="10" min="0" value="${st.equity_floor_usd}">
     <div class="controls" style="margin-top:12px"><button class="btn" onclick="save()">Save settings</button></div>
     <div class="hint">Saved settings apply the next time the bot starts.</div>`;
 
