@@ -1,4 +1,4 @@
-﻿"""Live XAUUSD scalping bot for MetaTrader 5.
+"""Live XAUUSD scalping bot for MetaTrader 5.
 
     python bot.py              # trade on the account the terminal is logged into
     python bot.py --dry-run    # log signals only, never send orders
@@ -112,8 +112,8 @@ class Bot:
             return "daily loss limit hit - halted until tomorrow"
         if n_open >= self.r["max_open_positions"]:
             return "max open positions"
-        if self.lockre and self.lockre.waiting():
-            return "waiting to re-enter the last setup at its entry price"
+        if self.lockre and n_open + self.lockre.n_waiting() >= self.r["max_open_positions"]:
+            return "waiting to re-enter a setup at its entry price (a waiting setup uses a trade slot)"
         start_balance = balance - closed_pnl
         if closed_pnl + floating <= -start_balance * self.r["max_daily_loss_pct"] / 100:
             self.halted_day = midnight.date()

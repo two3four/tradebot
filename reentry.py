@@ -45,11 +45,17 @@ class LockReentry:
         """True while a setup is waiting to re-enter - no NEW signal trades then (one setup at a time)."""
         return any(v["status"] == "waiting" for v in self.s["setups"].values())
 
+    def n_waiting(self) -> int:
+        """Setups waiting to re-enter. Each one holds a trade slot (max_open_positions), as in the 2-trade test."""
+        return sum(v["status"] == "waiting" for v in self.s["setups"].values())
+
     def describe(self) -> str:
         w = [v for v in self.s["setups"].values() if v["status"] == "waiting"]
         if not w:
             return ""
-        v = w[0]
+        return " | ".join(self._desc(v) for v in w)
+
+    def _desc(self, v) -> str:
         return (f"locked +{self.lock:.2f} - waiting to {'BUY' if v['dir'] == 1 else 'SELL'} again at {v['entry']:.2f} "
                 f"(re-entry {v['count'] + 1}/{self.max_re}; ends at {v['tp']:.2f} or {v['sl']:.2f})")
 
