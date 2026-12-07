@@ -23,7 +23,7 @@
 //| candle after an arrow, if their risk checks allow it.             |
 //+------------------------------------------------------------------+
 #property copyright "Scalper bots"
-#property version   "3.40"
+#property version   "3.50"
 #property indicator_chart_window
 #property indicator_buffers 6
 #property indicator_plots   6
@@ -345,6 +345,17 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
       double sellAbove = op + need, buyBelow = op - need, pct = need > 0 ? MathAbs(body1) / need * 100 : 0;
       string L[]; color C[]; ArrayResize(L, 0); ArrayResize(C, 0);
       color hd = C'209,212,220', tx = C'150,154,166', gr = C'0,230,118', rd = C'255,82,82', bl = C'41,182,246', yl = C'255,214,0';
+      // ---- account in USDT (cent account: 100 USC = 1 USD = about 1 USDT) ----
+      string cur = AccountInfoString(ACCOUNT_CURRENCY);
+      double k = (cur == "USD") ? 1.0 : (StringFind(cur, "US") == 0 ? 0.01 : 1.0);
+      double bal = AccountInfoDouble(ACCOUNT_BALANCE) * k, eq = AccountInfoDouble(ACCOUNT_EQUITY) * k;
+      double closedToday = TodayClosed() * k, today = closedToday + (eq - bal);
+      AddLine(L, C, "ACCOUNT  (USDT)", hd);
+      AddLine(L, C, StringFormat("balance   %10.2f", bal), tx);
+      AddLine(L, C, StringFormat("equity    %10.2f", eq), tx);
+      AddLine(L, C, StringFormat("today     %+10.2f", today), today > 0 ? gr : (today < 0 ? rd : tx));
+      if(MathAbs(eq - bal) > 0.004) AddLine(L, C, StringFormat("  open trades %+8.2f", eq - bal), eq > bal ? gr : rd);
+      AddLine(L, C, " ", tx);
       AddLine(L, C, "#7 FADE  (1-min candle)", hd);
       if(!on7) AddLine(L, C, StringFormat("closed - trades %02d:00-%02d:00 UTC", Start7Hour, End7Hour), tx);
       else
@@ -386,6 +397,22 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    }
    else { ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); }
    return rates_total;
+}
+
+// closed P/L of the whole account since 00:00 server time (profit + commission + swap), in account currency
+double TodayClosed()
+{
+   datetime now = TimeCurrent(), day = now - (now % 86400);
+   if(!HistorySelect(day, now + 60)) return 0;
+   double sum = 0;
+   for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
+   {
+      ulong t = HistoryDealGetTicket(i);
+      long e = HistoryDealGetInteger(t, DEAL_ENTRY);
+      if(e != DEAL_ENTRY_OUT && e != DEAL_ENTRY_OUT_BY && e != DEAL_ENTRY_INOUT) continue;
+      sum += HistoryDealGetDouble(t, DEAL_PROFIT) + HistoryDealGetDouble(t, DEAL_COMMISSION) + HistoryDealGetDouble(t, DEAL_SWAP);
+   }
+   return sum;
 }
 
 void AddLine(string &L[], color &C[], string text, color col)
