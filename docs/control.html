@@ -115,7 +115,12 @@ let last = null, etag = null, polling = false;
 const pending = {};
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const money = v => v == null ? "–" : (v < 0 ? "-$" : "$") + Math.abs(v).toFixed(2);
+const money = v => v == null ? "–" : (v < 0 ? "-" : "") + Math.abs(v).toFixed(2) + " USDT";
+// MT5 sends cent-account money in USC (100 USC = 1 USD = about 1 USDT). Use the currency if the laptop sends it,
+// otherwise: real-account bots are on the cent account, demo-only bots on a USD demo.
+const isCent = b => b && (b.currency ? (b.currency.toUpperCase() !== "USD" && b.currency.toUpperCase().startsWith("US")) : !b.demo_only);
+const P = v => typeof v === "number" ? v.toFixed(2) : esc(v ?? "–");   // prices: 2 decimals
+const U = (v, b) => v == null ? v : (isCent(b) ? v / 100 : v);
 const cls = v => v > 0 ? "g" : v < 0 ? "r" : "";
 const b64dec = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), c => c.charCodeAt(0)));
 const b64enc = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
@@ -170,11 +175,20 @@ function pill() {
 function render() {
   const s = last; if (!s) return;
   pill();
-  $("bal").textContent = money(s.balance);
-  $("eq").textContent = money(s.equity);
   const bots = s.bots || {};
-  const today = Object.values(bots).reduce((a, b) => a + (b.today_closed_pnl || 0), 0);
-  $("today").textContent = money(today); $("today").className = cls(today);
+  // top row = the REAL account (demo bots are fake money and are shown apart)
+  const acct = Object.values(bots).find(b => b.running && !b.demo_only && b.balance != null)
+            || Object.values(bots).find(b => b.running && b.balance != null);
+  $("bal").textContent = money(acct ? U(acct.balance, acct) : null);
+  $("eq").textContent = money(acct ? U(acct.equity, acct) : null);
+  let today = 0, demo = 0;
+  for (const b of Object.values(bots)) {
+    if (!b.running) continue;
+    const v = U((b.today_closed_pnl || 0) + (b.floating_pnl || 0), b);
+    if (b.demo_only) demo += v; else today += v;
+  }
+  $("today").innerHTML = money(today) + (demo ? `<div class="muted">demo ${money(demo)}</div>` : "");
+  $("today").className = cls(today);
   $("warn").innerHTML = s.sync_error ? `<div class="warn">${esc(s.sync_error)}</div>` : "";
 
   const done = s.commands_done || [];
@@ -195,20 +209,20 @@ function render() {
     const state = p ? `<span class="pill wait">${p.action === "start" ? "starting…" : "stopping…"}</span>`
                     : `<span class="pill ${b.running ? "on" : "off"}">${b.running ? "LIVE" : "STOPPED"}</span>`;
     const trades = (b.positions || []).map(x => `<div class="trade ${x.side === "BUY" ? "buy" : "sell"}">
-        <div><b>${esc(x.side)}</b> ${esc(x.lots)} @ ${esc(x.open)}<div class="sub">SL ${esc(x.sl)} · TP ${esc(x.tp)}</div></div>
-        <b class="${cls(x.profit)}">${money(x.profit)}</b></div>`).join("");
+        <div><b>${esc(x.side)}</b> ${esc(x.lots)} @ ${P(x.open)}<div class="sub">SL ${P(x.sl)} · TP ${P(x.tp)}</div></div>
+        <b class="${cls(x.profit)}">${money(U(x.profit, b))}</b></div>`).join("");
     const hist = (b.history || []).slice().reverse().map(x => `<div class="h">
         <span class="t">${new Date(x.time * 1000).toLocaleString([], {month:"short", day:"numeric", hour:"2-digit", minute:"2-digit"})}</span>
         <span>${esc(x.side)} <span class="muted">${esc(x.why)}</span></span>
-        <b class="${cls(x.profit)}">${money(x.profit)}</b>
-        <span class="px">${esc(x.open)} → ${esc(x.close)}</span></div>`).join("");
+        <b class="${cls(x.profit)}">${money(U(x.profit, b))}</b>
+        <span class="px">${P(x.open)} → ${P(x.close)}</span></div>`).join("");
     return `<div class="bot ${b.running ? "" : "stopped"}">
       <div class="head"><h2>${esc(b.title)}</h2>${state}</div>
       <div class="ev">${esc(b.running ? (b.last_event || "") : "not running")}</div>
       <div class="nums">
-        <div><small>Today</small><b class="${cls(b.today_closed_pnl)}">${money(b.today_closed_pnl)}</b></div>
-        <div><small>Open P/L</small><b class="${cls(b.floating_pnl)}">${money(b.floating_pnl)}</b></div>
-        <div><small>7 days</small><b class="${cls(b.week_pnl)}">${money(b.week_pnl)}</b></div>
+        <div><small>Today</small><b class="${cls(b.today_closed_pnl)}">${money(U(b.today_closed_pnl, b))}</b></div>
+        <div><small>Open P/L</small><b class="${cls(b.floating_pnl)}">${money(U(b.floating_pnl, b))}</b></div>
+        <div><small>7 days</small><b class="${cls(b.week_pnl)}">${money(U(b.week_pnl, b))}</b></div>
       </div>
       ${trades}
       <div class="btns">

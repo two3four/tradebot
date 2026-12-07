@@ -101,7 +101,7 @@ class GitHubSync:
                 "last_event": st.get("last_event"), "balance": st.get("balance"), "equity": st.get("equity"),
                 "today_closed_pnl": st.get("today_closed_pnl"), "today_entries": st.get("today_entries"),
                 "floating_pnl": st.get("floating_pnl"), "in_session": st.get("in_session"),
-                "spread": st.get("spread"), "symbol": st.get("symbol"), "algo_trading": st.get("algo_trading"),
+                "spread": st.get("spread"), "symbol": st.get("symbol"), "currency": st.get("currency"), "algo_trading": st.get("algo_trading"),
                 "positions": st.get("positions") or [],
                 # log tail without the line that names the account number
                 "log": [ln for ln in s.get("log", [])[-12:] if not re.search(r"account \d{5,}", ln)],
