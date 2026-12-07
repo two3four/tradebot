@@ -226,6 +226,10 @@ class Bot:
         if last["signal"] == 0 and kind == "inside_bar":
             self.last_event = f"checked {last['time']:%H:%M}: no setup - waiting for an inside bar to break"
             return
+        if last["signal"] == 0 and kind == "fib_pullback":
+            self.last_event = (f"checked {last['time']:%H:%M}: no setup - waiting for a pullback into the 50-61.8% "
+                               f"zone of a swing >= {self.p.get('fib_leg_atr', 5)}x ATR")
+            return
         if last["signal"] == 0:   # explain on the dashboard why there's no trade
             if last["trend"] == 0:
                 why = f"{self.ttf} trend sideways"
@@ -246,19 +250,30 @@ class Bot:
             log.info("%s signal on %s bar ignored: %s", side, last["time"], reason)
             self.last_event = f"{side} signal skipped: {reason}"
             return
-        self.enter(direction, float(last["atr"]), last["time"])
+        levels = None
+        if "sl_price" in sig.columns and pd.notna(last.get("sl_price")):
+            levels = (float(last["sl_price"]), float(last["tp_price"]))
+        self.enter(direction, float(last["atr"]), last["time"], levels)
 
-    def enter(self, direction: int, atr_val: float, bar_time) -> None:
+    def enter(self, direction: int, atr_val: float, bar_time, levels=None) -> None:
         info = mt5.symbol_info(self.sym)
         tick = mt5.symbol_info_tick(self.sym)
         price = tick.ask if direction == 1 else tick.bid
-        sl_dist = atr_val * self.p["sl_atr_mult"]
         min_dist = (info.trade_stops_level + info.spread) * info.point
-        if sl_dist < min_dist:
-            log.info("SL distance %.2f below broker minimum %.2f - skipping", sl_dist, min_dist)
-            return
-        sl = round(price - direction * sl_dist, info.digits)
-        tp = round(price + direction * sl_dist * self.p["rr"], info.digits)
+        if levels:    # stop/target at chart levels (bot #11 Fibonacci): they must still be on the right sides
+            sl, tp = round(levels[0], info.digits), round(levels[1], info.digits)
+            sl_dist = (price - sl) * direction
+            if sl_dist < max(min_dist, 0.3 * atr_val) or (tp - price) * direction < max(min_dist, 0.3 * atr_val):
+                log.info("%s skipped: price %.2f moved too close to the stop %.2f / target %.2f",
+                         "BUY" if direction == 1 else "SELL", price, sl, tp)
+                return
+        else:
+            sl_dist = atr_val * self.p["sl_atr_mult"]
+            if sl_dist < min_dist:
+                log.info("SL distance %.2f below broker minimum %.2f - skipping", sl_dist, min_dist)
+                return
+            sl = round(price - direction * sl_dist, info.digits)
+            tp = round(price + direction * sl_dist * self.p["rr"], info.digits)
         balance = self.paper.balance if self.paper else mt5.account_info().balance
         risk_money = balance * self.r["risk_per_trade_pct"] / 100
         otype = mt5.ORDER_TYPE_BUY if direction == 1 else mt5.ORDER_TYPE_SELL

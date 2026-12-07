@@ -17,7 +17,7 @@
 //|     dotted red/green lines (M1) = #7 SELL above / BUY below.     |
 //|  #8 live box = previous 5-min candle's range over the forming one: |
 //|     blue = still inside (inside bar forming), red = broke out.     |
-//|  #11 FIB PULLBACK (1-minute candles, all day) - WATCH ONLY        |
+//|  #11 FIB PULLBACK (1-minute candles, all day)                     |
 //|     last swing >= 5 x ATR -> waits for a pullback into the       |
 //|     50-61.8% zone, then a candle closing back with the trend     |
 //|     purple zone = where it is looking, red line = stop,          |
@@ -28,7 +28,7 @@
 //| candle after an arrow, if their risk checks allow it.             |
 //+------------------------------------------------------------------+
 #property copyright "Scalper bots"
-#property version   "3.60"
+#property version   "3.61"
 #property indicator_chart_window
 #property indicator_buffers 8
 #property indicator_plots   8
@@ -79,7 +79,7 @@ input bool   Show8        = true;
 input double Sl8Atr       = 2.0;      // stop = 2 x ATR (then breakeven at +1R, trail 2.5 x ATR)
 input bool   Show8Live    = true;     // live box: is THIS 5-min candle still inside the previous one?
 input long   Magic8       = 20261213;
-input group "#11 Gold Fibonacci pullback (M1) - watch only, not trading yet"
+input group "#11 Gold Fibonacci pullback (M1) - live bot, 0.5% risk"
 input bool   Show11       = true;
 input int    Fib11Pivot   = 5;        // a swing high/low needs this many 1-min candles on each side
 input double Fib11LegAtr  = 5.0;      // swing must be >= this x ATR
@@ -225,7 +225,7 @@ void DrawAtrLabels(int rates_total, const datetime &time[], const double &open[]
 }
 
 string g_panel = "";
-void OnTimer() { Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8)); }
+void OnTimer() { Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show11 ? BotStatus("#11", Magic11) : "")); }
 string g_s11 = ""; string g_p11[]; color g_c11[];
 
 string BotStatus(string name, long magic)
@@ -363,7 +363,7 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    else ObjectsDeleteAll(0, "SB8live");
    g_panel = "ScalperBots | gold bots #7 + #8   (server time " + TimeToString(now, TIME_MINUTES) + " UTC)\n" + s7 + "\n" + s8 + s8live + (Show11 ? "\n" + g_s11 : "")
            + "\narrows: green/red = #7 BUY/SELL,  blue/orange = #8 BUY/SELL,  purple/pink = #11 BUY/SELL (bot trades the next candle)";
-   Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8));
+   Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show11 ? BotStatus("#11", Magic11) : ""));
    if(ShowAtrLabels) DrawAtrLabels(rates_total, time, open, high, low, close);
 
    // ---- top-right panel: per candle, what each bot needs to trade ----
@@ -586,7 +586,7 @@ void Fib11(const MqlRates &r[], int n, const double &a[], int rates_total, int f
    }
 
    color hd = C'209,212,220', tx = C'150,154,166', pu = C'186,104,200', pk = C'255,64,129', yl = C'255,214,0', rd = C'255,82,82', gr = C'0,230,118';
-   P11("#11 FIB PULLBACK  (1-min, WATCH ONLY)", hd);
+   P11("#11 FIB PULLBACK  (1-min candle)", hd);
    if(!Weekday(now)) { g_s11 = "#11 FIB: weekend - off"; P11("weekend - off", tx); ObjectsDeleteAll(0, "SB11_"); return; }
    if(hI < 0 || lI < 0) { g_s11 = "#11 FIB: loading swings..."; P11("loading swings...", tx); ObjectsDeleteAll(0, "SB11_"); return; }
    int d = lI < hI ? 1 : -1;

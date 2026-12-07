@@ -57,6 +57,8 @@ def compute_signals(entry: pd.DataFrame, trend: pd.DataFrame, p: dict,
         return _fade_candle(entry, trend, p, entry_tf_sec, trend_tf_sec)
     if kind == "inside_bar":
         return _inside_bar(entry, trend, p, entry_tf_sec, trend_tf_sec)
+    if kind == "fib_pullback":
+        return _fib_pullback(entry, trend, p, entry_tf_sec, trend_tf_sec)
     return _trend_pullback(entry, trend, p, entry_tf_sec, trend_tf_sec)
 
 
@@ -146,6 +148,52 @@ def _inside_bar(entry, trend, p, entry_tf_sec, trend_tf_sec) -> pd.DataFrame:
     if p.get("trend_filter", False):
         long_, short_ = long_ & (e["trend"] >= 0), short_ & (e["trend"] <= 0)
     return _finish(e, long_, short_, p, 20)
+
+
+def _fib_pullback(entry, trend, p, entry_tf_sec, trend_tf_sec) -> pd.DataFrame:
+    """Fibonacci pullback (bot #11), same rules as the research test (fibtl.py, best 1-min setting).
+
+    Swing = last confirmed swing low -> swing high (BUY setups) or high -> low (SELL setups). A swing point needs
+    `fib_pivot` bars on each side, so it is only known that many bars later (no look-ahead). The swing must be at
+    least `fib_leg_atr` x ATR. Signal when a bar reaches the `fib_deep` retracement (61.8%), closes back beyond
+    `fib_close` (50%) and closes in the trend direction. Stop just past `fib_stop` (100% = the swing start,
+    + 0.1 ATR); target at the `fib_target` extension (-27.2%). Each swing gives at most one signal and is dropped
+    if a bar closes beyond the stop level.
+    Adds columns sl_price / tp_price: the bot and the backtest use these instead of ATR multiples."""
+    e = _with_trend(entry, trend, p, entry_tf_sec, trend_tf_sec)
+    n = int(p.get("fib_pivot", 5)); legk = float(p.get("fib_leg_atr", 5.0))
+    deep, clo = float(p.get("fib_deep", 0.618)), float(p.get("fib_close", 0.5))
+    stopf, tpf = float(p.get("fib_stop", 1.0)), float(p.get("fib_target", -0.272))
+    h, l, c, o, a = (e[k].to_numpy(float) for k in ("high", "low", "close", "open", "atr"))
+    N = len(e)
+    ph = h == e["high"].rolling(2 * n + 1, center=True).max().to_numpy()
+    pl = l == e["low"].rolling(2 * n + 1, center=True).min().to_numpy()
+    sig = np.zeros(N, int); slp = np.full(N, np.nan); tpp = np.full(N, np.nan)
+    hI = lI = -1; used = set()
+    for t in range(2 * n, N):
+        k = t - n
+        if ph[k]: hI = k
+        if pl[k]: lI = k
+        if hI < 0 or lI < 0 or (lI, hI) in used:
+            continue
+        d = 1 if lI < hI else -1
+        s0, s1 = (l[lI], h[hI]) if d == 1 else (h[hI], l[lI])
+        leg = abs(s1 - s0)
+        if leg < legk * a[t]:
+            continue
+        lvl = lambda f: s1 - d * f * leg
+        if (c[t] - lvl(stopf)) * d <= 0:
+            used.add((lI, hI)); continue
+        touched = l[t] <= lvl(deep) if d == 1 else h[t] >= lvl(deep)
+        if touched and (c[t] - lvl(clo)) * d > 0 and (c[t] - o[t]) * d > 0:
+            sl, tp = lvl(stopf) - d * 0.1 * a[t], lvl(tpf)
+            if (tp - c[t]) * d > 0.3 * a[t] and (c[t] - sl) * d > 0.3 * a[t]:
+                sig[t], slp[t], tpp[t] = d, sl, tp
+                used.add((lI, hI))
+    e["sl_price"], e["tp_price"] = slp, tpp
+    e = _finish(e, pd.Series(sig == 1), pd.Series(sig == -1), p, 3 * n)
+    e.loc[e["signal"] == 0, ["sl_price", "tp_price"]] = np.nan
+    return e
 
 
 def _trend_pullback(entry: pd.DataFrame, trend: pd.DataFrame, p: dict,

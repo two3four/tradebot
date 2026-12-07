@@ -55,6 +55,8 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
     t = sig["time"].dt.to_pydatetime()
     o, h, l, c = (sig[k].to_numpy(float) for k in ("open", "high", "low", "close"))
     atr_v, signal = sig["atr"].to_numpy(float), sig["signal"].to_numpy(int)
+    lvl_sl = sig["sl_price"].to_numpy(float) if "sl_price" in sig else None    # chart-level stops (bot #11)
+    lvl_tp = sig["tp_price"].to_numpy(float) if "tp_price" in sig else None
 
     balance = bt["initial_balance"]
     equity_curve, trades = [], []
@@ -143,6 +145,10 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
             d = int(signal[i])
             entry = o[nxt] + (spread[nxt] if d == 1 else 0.0) + d * slip
             R = atr_v[i] * p["sl_atr_mult"]
+            if lvl_sl is not None:
+                R = (entry - lvl_sl[i]) * d
+                if R <= 0 or (lvl_tp[i] - entry) * d <= 0:
+                    continue
             lots = math.floor(balance * r["risk_per_trade_pct"] / 100 / (R * cs) / 0.01) * 0.01
             if bt.get("fixed_lots"):          # mimics a demo account that always trades the min lot
                 lots = bt["fixed_lots"]
@@ -151,7 +157,7 @@ def run(cfg: dict, data: pd.DataFrame, sig: pd.DataFrame | None = None) -> tuple
             lots = round(lots, 2)
             if r.get("stop_at_loss", 0) > 0:          # fixed money stop instead of ATR-based
                 R = r["stop_at_loss"] / (lots * cs)
-            tp_dist = R * p["rr"]
+            tp_dist = R * p["rr"] if lvl_tp is None else (lvl_tp[i] - entry) * d
             if r.get("close_at_profit", 0) > 0:      # quick take-profit in money (spread already in entry)
                 tp_dist = (r["close_at_profit"] + bt["commission_per_lot"] * lots) / (lots * cs)
             pos = {"time": t[nxt], "dir": d, "entry": entry, "lots": lots, "R": R,

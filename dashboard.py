@@ -37,6 +37,8 @@ BOTS = {
                        "log": "bot_gold_insidebar.log", "status": "status_gold_insidebar.json"},
     "gold_micro": {"title": "#10 Gold - micro-pullback (1s, 12-16 UTC, DEMO)", "config": "config_gold_micro.toml",
                    "log": "bot_gold_micro.log", "status": "status_gold_micro.json", "demo_only": True},
+    "gold_fib": {"title": "#11 Gold - Fibonacci pullback (M1, all day)", "config": "config_gold_fib.toml",
+                 "log": "bot_gold_fib.log", "status": "status_gold_fib.json"},
 }
 SETTINGS = {  # dashboard field -> (config key, multiplier from dashboard units to config units)
     "risk_pct": ("risk_per_trade_pct", 1),
