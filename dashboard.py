@@ -41,6 +41,8 @@ BOTS = {
                  "log": "bot_gold_fib.log", "status": "status_gold_fib.json"},
     "gold_fib_demo": {"title": "#11 DEMO - Fibonacci pullback (M1, all day)", "config": "config_gold_fib_demo.toml",
                       "log": "bot_gold_fib_demo.log", "status": "status_gold_fib_demo.json", "demo_only": True},
+    "gold_micro_real": {"title": "#10 REAL - micro-pullback (1s, 12-16 UTC = 5-9 PM PKT)", "config": "config_gold_micro_real.toml",
+                        "log": "bot_gold_micro_real.log", "status": "status_gold_micro_real.json"},
     "gold_burst": {"title": "#12 DEMO - activity-pump scalper (1s, all day)", "config": "config_gold_burst_demo.toml",
                    "log": "bot_gold_burst.log", "status": "status_gold_burst.json", "demo_only": True},
 }

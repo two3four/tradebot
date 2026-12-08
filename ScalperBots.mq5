@@ -18,6 +18,7 @@
 //|  #8 live box = previous 5-min candle's range over the forming one: |
 //|     blue = still inside (inside bar forming), red = broke out.     |
 //|  #11 FIB PULLBACK (1-minute candles, all day)                     |
+//|  #10 MICRO-PULLBACK (1-second ticks, 12-16 UTC) - live state      |
 //|     last swing >= 5 x ATR -> waits for a pullback into the       |
 //|     50-61.8% zone, then a candle closing back with the trend     |
 //|     purple zone = where it is looking, red line = stop,          |
@@ -28,7 +29,7 @@
 //| candle after an arrow, if their risk checks allow it.             |
 //+------------------------------------------------------------------+
 #property copyright "Scalper bots"
-#property version   "3.61"
+#property version   "3.70"
 #property indicator_chart_window
 #property indicator_buffers 8
 #property indicator_plots   8
@@ -88,6 +89,15 @@ input double Fib11Close   = 0.5;      // ... and the candle must close back beyo
 input double Fib11Stop    = 1.0;      // stop at this retracement (the swing start) + 0.1 x ATR
 input double Fib11Target  = -0.272;   // target extension beyond the swing
 input long   Magic11      = 20261215;
+input group "#10 Gold micro-pullback (1-second ticks) - live bot, 12-16 UTC"
+input bool   Show10       = true;
+input double Imb10        = 0.2;      // last 10 s of ticks must lean this much toward the trade
+input double Reg10Min     = 0.7;      // 1-min ATR must be between 0.7x ...
+input double Reg10Max     = 1.5;      // ... and 1.5x its 4-hour average
+input double Sl10Atr      = 2.0;      // stop = target = 2 x 1-min ATR
+input int    Start10Hour  = 12;       // trading hours (server time = UTC)
+input int    End10Hour    = 16;
+input long   Magic10      = 20261218; // 20261218 = #10 REAL, 20261214 = #10 demo
 input group "Other"
 input int    AtrPeriod    = 14;
 input int    MaxBars      = 3000;     // chart bars to draw (keeps it fast)
@@ -146,12 +156,12 @@ int OnInit()
    PlotIndexSetInteger(2, PLOT_ARROW_SHIFT, 30);  PlotIndexSetInteger(3, PLOT_ARROW_SHIFT, -30);
    if(!Show7) { PlotIndexSetInteger(0, PLOT_DRAW_TYPE, DRAW_NONE); PlotIndexSetInteger(1, PLOT_DRAW_TYPE, DRAW_NONE); }
    if(!Show8) for(int i = 2; i < 6; i++) PlotIndexSetInteger(i, PLOT_DRAW_TYPE, DRAW_NONE);
-   IndicatorSetString(INDICATOR_SHORTNAME, "ScalperBots #7 #8 #11");
+   IndicatorSetString(INDICATOR_SHORTNAME, "ScalperBots #7 #8 #10 #11");
    EventSetTimer(2);                               // refresh the panel even without new ticks
    return INIT_SUCCEEDED;
 }
 
-void OnDeinit(const int reason) { EventKillTimer(); Comment(""); ObjectsDeleteAll(0, ATR_PFX); ObjectsDeleteAll(0, "SB8live"); ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); ObjectsDeleteAll(0, "SB11_"); }
+void OnDeinit(const int reason) { EventKillTimer(); Comment(""); ObjectsDeleteAll(0, ATR_PFX); ObjectsDeleteAll(0, "SB8live"); ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); ObjectsDeleteAll(0, "SB11_"); ObjectsDeleteAll(0, "SB10_"); }
 
 // ---- #8 live: box = previous 5-min candle's high-low, drawn over the forming 5-min candle ----
 // blue box = still inside (could become an inside bar), red box = already broke out (not an inside bar this time)
@@ -225,7 +235,7 @@ void DrawAtrLabels(int rates_total, const datetime &time[], const double &open[]
 }
 
 string g_panel = "";
-void OnTimer() { Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show11 ? BotStatus("#11", Magic11) : "")); }
+void OnTimer() { Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : "")); }
 string g_s11 = ""; string g_p11[]; color g_c11[];
 
 string BotStatus(string name, long magic)
@@ -236,6 +246,120 @@ string BotStatus(string name, long magic)
    string s = FileReadString(h);
    FileClose(h);
    return "\n" + name + " bot live: " + s;
+}
+
+// ======================= #10 micro-pullback, live (same rules as micro_scalp.py) =======================
+// From the last hour of ticks: per-second bid -> 15/60/300-second EMAs; up/down ticks in the last 10 s;
+// 1-min ATR (14-bar average of closed bars) vs its 4-hour average. Gold line = 15s EMA (the dip/pop line).
+void Obj10(string nm, ENUM_OBJECT type, datetime t1, double p1, datetime t2, double p2, color c, string txt)
+{
+   string o = "SB10_" + nm;
+   if(ObjectFind(0, o) < 0)
+   {
+      ObjectCreate(0, o, type, 0, t1, p1, t2, p2);
+      ObjectSetInteger(0, o, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, o, OBJPROP_HIDDEN, true);
+      if(type == OBJ_TREND) { ObjectSetInteger(0, o, OBJPROP_RAY_RIGHT, false); ObjectSetInteger(0, o, OBJPROP_WIDTH, 2); }
+      if(type == OBJ_TEXT) { ObjectSetInteger(0, o, OBJPROP_FONTSIZE, 8); ObjectSetString(0, o, OBJPROP_FONT, "Arial");
+                             ObjectSetInteger(0, o, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER); }
+   }
+   ObjectMove(0, o, 0, t1, p1); if(type == OBJ_TREND) ObjectMove(0, o, 1, t2, p2);
+   ObjectSetInteger(0, o, OBJPROP_COLOR, c);
+   if(txt != "") ObjectSetString(0, o, OBJPROP_TEXT, txt);
+}
+
+void Trades10(datetime now)
+{
+   static datetime last = 0;
+   if(now - last < 10) return;
+   last = now;
+   if(!HistorySelect(now - 3 * 86400, now + 3600)) return;
+   for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = HistoryDealGetTicket(i);
+      if(HistoryDealGetInteger(tk, DEAL_MAGIC) != Magic10 || HistoryDealGetInteger(tk, DEAL_ENTRY) != DEAL_ENTRY_IN) continue;
+      string o = "SB10_d" + IntegerToString((long)tk);
+      if(ObjectFind(0, o) >= 0) continue;
+      bool buy = HistoryDealGetInteger(tk, DEAL_TYPE) == DEAL_TYPE_BUY;
+      ObjectCreate(0, o, buy ? OBJ_ARROW_BUY : OBJ_ARROW_SELL, 0, (datetime)HistoryDealGetInteger(tk, DEAL_TIME),
+                   HistoryDealGetDouble(tk, DEAL_PRICE));
+      ObjectSetInteger(0, o, OBJPROP_COLOR, C'255,193,7'); ObjectSetInteger(0, o, OBJPROP_WIDTH, 2);
+      ObjectSetInteger(0, o, OBJPROP_SELECTABLE, false);
+      ObjectSetString(0, o, OBJPROP_TOOLTIP, StringFormat("#10 %s %.2f", buy ? "BUY" : "SELL", HistoryDealGetDouble(tk, DEAL_VOLUME)));
+   }
+}
+
+string Live10(datetime now)
+{
+   Trades10(now);
+   string hd = StringFormat("#10 MICRO (%02d-%02d UTC = %d-%d pm Pakistan): ", Start10Hour, End10Hour, Start10Hour + 5 - 12, End10Hour + 5 - 12);
+   if(!Weekday(now)) { ObjectsDeleteAll(0, "SB10_l"); return hd + "weekend - off"; }
+   MqlDateTime d; TimeToStruct(now, d);
+   bool hours = d.hour >= Start10Hour && d.hour < End10Hour;
+   // ---- per-second bid, EMAs, last-10-second tick direction ----
+   MqlTick tk[];
+   int n = CopyTicksRange(_Symbol, tk, COPY_TICKS_ALL, (ulong)(now - 3600) * 1000, 0);
+   if(n < 100) return hd + "loading ticks...";
+   long s0 = tk[0].time_msc / 1000, s1 = tk[n - 1].time_msc / 1000;
+   double e15 = 0, e60 = 0, e300 = 0, bid = 0, prevb = 0;
+   int k = 0, up = 0, dn = 0;
+   bool init = false;
+   for(long sc = s0; sc <= s1; sc++)
+   {
+      while(k < n && tk[k].time_msc / 1000 <= sc)
+      {
+         if(tk[k].ask > tk[k].bid)
+         {
+            if(prevb > 0 && sc > s1 - 10) { if(tk[k].bid > prevb) up++; else if(tk[k].bid < prevb) dn++; }
+            prevb = tk[k].bid; bid = tk[k].bid;
+         }
+         k++;
+      }
+      if(bid <= 0) continue;
+      if(!init) { e15 = e60 = e300 = bid; init = true; }
+      else { e15 += 2.0 / 16 * (bid - e15); e60 += 2.0 / 61 * (bid - e60); e300 += 2.0 / 301 * (bid - e300); }
+   }
+   double imb = (double)(up - dn) / MathMax(up + dn, 1);
+   // ---- 1-minute ATR and its regime (closed bars) ----
+   MqlRates r[];
+   int m = CopyRates(_Symbol, PERIOD_M1, 1, 300, r);
+   if(m < 260) return hd + "loading 1-min bars...";
+   double tr[], at[]; ArrayResize(tr, m); ArrayResize(at, m);
+   for(int i = 0; i < m; i++)
+   {
+      tr[i] = r[i].high - r[i].low;
+      if(i > 0) tr[i] = MathMax(tr[i], MathMax(MathAbs(r[i].high - r[i - 1].close), MathAbs(r[i].low - r[i - 1].close)));
+      at[i] = 0;
+      if(i >= 13) { for(int j = i - 13; j <= i; j++) at[i] += tr[j]; at[i] /= 14; }
+   }
+   double avg = 0; for(int i = m - 240; i < m; i++) avg += at[i]; avg /= 240;
+   double atr = at[m - 1], reg = avg > 0 ? atr / avg : 0, sl = Sl10Atr * atr;
+   // ---- dip line on the chart (only in trading hours) ----
+   if(hours)
+   {
+      color c = C'255,193,7';
+      Obj10("l_ema", OBJ_TREND, now - 600, e15, now + 300, e15, c, "");
+      Obj10("l_txt", OBJ_TEXT, now + 300, e15, 0, 0, c, StringFormat("#10 15s EMA %.2f", e15));
+   }
+   else ObjectsDeleteAll(0, "SB10_l");
+   string trend = e60 > e300 ? "UP" : "DOWN";
+   string state = StringFormat("micro trend %s, price %.2f vs 15s EMA %.2f, ticks %+.2f (needs %s%.2f), volatility %.2fx",
+                               trend, bid, e15, imb, e60 > e300 ? "+" : "-", Imb10, reg);
+   if(!hours)
+   {
+      int mins = (d.hour < Start10Hour ? (Start10Hour - d.hour) * 60 : (24 - d.hour + Start10Hour) * 60) - d.min;
+      return hd + StringFormat("off now - starts in %dh %02dm  |  %s", mins / 60, mins % 60, state);
+   }
+   if(reg <= Reg10Min || reg >= Reg10Max)
+      return hd + StringFormat("PAUSED - market %s (volatility %.2fx normal, needs %.2f-%.2f)", reg <= Reg10Min ? "too quiet" : "too wild", reg, Reg10Min, Reg10Max);
+   if(e60 > e300)
+   {
+      if(bid < e15 && imb > Imb10) return ">>> " + hd + StringFormat("BUY SIGNAL NOW: up-trend, dip under the 15s EMA, ticks turning up (%+.2f) - stop/target about %.2f each", imb, sl);
+      if(bid < e15) return hd + StringFormat("up-trend, price DIPPED under the 15s EMA (%.2f) - waiting for ticks to turn up (%+.2f, needs +%.2f)", e15, imb, Imb10);
+      return hd + StringFormat("up-trend - waiting for a dip under the gold line %.2f (price %.2f above it)  |  stop/target would be %.2f", e15, bid - e15, sl);
+   }
+   if(bid > e15 && imb < -Imb10) return ">>> " + hd + StringFormat("SELL SIGNAL NOW: down-trend, pop over the 15s EMA, ticks turning down (%+.2f) - stop/target about %.2f each", imb, sl);
+   if(bid > e15) return hd + StringFormat("down-trend, price POPPED over the 15s EMA (%.2f) - waiting for ticks to turn down (%+.2f, needs -%.2f)", e15, imb, Imb10);
+   return hd + StringFormat("down-trend - waiting for a pop over the gold line %.2f (price %.2f below it)  |  stop/target would be %.2f", e15, e15 - bid, sl);
 }
 
 // ATR exactly like the bots: true range smoothed with alpha = 1/n (pandas ewm, adjust=False)
@@ -361,9 +485,9 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    string s8live = "";
    if(Show8 && Show8Live && Weekday(now)) s8live = "\n" + Live8(m5[c5 - 1], m5[c5], now);
    else ObjectsDeleteAll(0, "SB8live");
-   g_panel = "ScalperBots | gold bots #7 + #8   (server time " + TimeToString(now, TIME_MINUTES) + " UTC)\n" + s7 + "\n" + s8 + s8live + (Show11 ? "\n" + g_s11 : "")
-           + "\narrows: green/red = #7 BUY/SELL,  blue/orange = #8 BUY/SELL,  purple/pink = #11 BUY/SELL (bot trades the next candle)";
-   Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show11 ? BotStatus("#11", Magic11) : ""));
+   g_panel = "ScalperBots | gold bots #7 #8 #10 #11   (server time " + TimeToString(now, TIME_MINUTES) + " UTC)\n" + s7 + "\n" + s8 + s8live + (Show10 ? "\n" + Live10(now) : "") + (Show11 ? "\n" + g_s11 : "")
+           + "\narrows: green/red = #7 BUY/SELL,  blue/orange = #8 BUY/SELL,  purple/pink = #11 BUY/SELL (bot trades the next candle),  gold arrows = #10 trades, gold line = #10 dip line (15s EMA)";
+   Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : ""));
    if(ShowAtrLabels) DrawAtrLabels(rates_total, time, open, high, low, close);
 
    // ---- top-right panel: per candle, what each bot needs to trade ----
