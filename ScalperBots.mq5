@@ -29,7 +29,7 @@
 //| candle after an arrow, if their risk checks allow it.             |
 //+------------------------------------------------------------------+
 #property copyright "Scalper bots"
-#property version   "3.70"
+#property version   "3.71"
 #property indicator_chart_window
 #property indicator_buffers 8
 #property indicator_plots   8
@@ -249,6 +249,8 @@ string BotStatus(string name, long magic)
 }
 
 // ======================= #10 micro-pullback, live (same rules as micro_scalp.py) =======================
+string g_p10[]; color g_c10[];
+void P10(string t, color c) { int n = ArraySize(g_p10); ArrayResize(g_p10, n + 1); ArrayResize(g_c10, n + 1); g_p10[n] = t; g_c10[n] = c; }
 // From the last hour of ticks: per-second bid -> 15/60/300-second EMAs; up/down ticks in the last 10 s;
 // 1-min ATR (14-bar average of closed bars) vs its 4-hour average. Gold line = 15s EMA (the dip/pop line).
 void Obj10(string nm, ENUM_OBJECT type, datetime t1, double p1, datetime t2, double p2, color c, string txt)
@@ -291,14 +293,17 @@ void Trades10(datetime now)
 string Live10(datetime now)
 {
    Trades10(now);
+   ArrayResize(g_p10, 0); ArrayResize(g_c10, 0);
+   color ph = C'209,212,220', pt = C'150,154,166', pg = C'0,230,118', pr = C'255,82,82', py = C'255,214,0', pgold = C'255,193,7';
+   P10(StringFormat("#10 MICRO-PULLBACK  (1-sec ticks, %02d-%02d UTC)", Start10Hour, End10Hour), ph);
    string hd = StringFormat("#10 MICRO (%02d-%02d UTC = %d-%d pm Pakistan): ", Start10Hour, End10Hour, Start10Hour + 5 - 12, End10Hour + 5 - 12);
-   if(!Weekday(now)) { ObjectsDeleteAll(0, "SB10_l"); return hd + "weekend - off"; }
+   if(!Weekday(now)) { ObjectsDeleteAll(0, "SB10_l"); P10("weekend - off", pt); return hd + "weekend - off"; }
    MqlDateTime d; TimeToStruct(now, d);
    bool hours = d.hour >= Start10Hour && d.hour < End10Hour;
    // ---- per-second bid, EMAs, last-10-second tick direction ----
    MqlTick tk[];
    int n = CopyTicksRange(_Symbol, tk, COPY_TICKS_ALL, (ulong)(now - 3600) * 1000, 0);
-   if(n < 100) return hd + "loading ticks...";
+   if(n < 100) { P10("loading ticks...", pt); return hd + "loading ticks..."; }
    long s0 = tk[0].time_msc / 1000, s1 = tk[n - 1].time_msc / 1000;
    double e15 = 0, e60 = 0, e300 = 0, bid = 0, prevb = 0;
    int k = 0, up = 0, dn = 0;
@@ -322,7 +327,7 @@ string Live10(datetime now)
    // ---- 1-minute ATR and its regime (closed bars) ----
    MqlRates r[];
    int m = CopyRates(_Symbol, PERIOD_M1, 1, 300, r);
-   if(m < 260) return hd + "loading 1-min bars...";
+   if(m < 260) { P10("loading 1-min bars...", pt); return hd + "loading 1-min bars..."; }
    double tr[], at[]; ArrayResize(tr, m); ArrayResize(at, m);
    for(int i = 0; i < m; i++)
    {
@@ -344,6 +349,27 @@ string Live10(datetime now)
    string trend = e60 > e300 ? "UP" : "DOWN";
    string state = StringFormat("micro trend %s, price %.2f vs 15s EMA %.2f, ticks %+.2f (needs %s%.2f), volatility %.2fx",
                                trend, bid, e15, imb, e60 > e300 ? "+" : "-", Imb10, reg);
+   bool upT = e60 > e300, regOk = reg > Reg10Min && reg < Reg10Max;
+   bool dip = upT ? bid < e15 : bid > e15, tick = upT ? imb > Imb10 : imb < -Imb10;
+   if(!hours)
+   {
+      int mm = (d.hour < Start10Hour ? (Start10Hour - d.hour) * 60 : (24 - d.hour + Start10Hour) * 60) - d.min;
+      P10(StringFormat("closed - trades %02d:00-%02d:00 UTC", Start10Hour, End10Hour), pt);
+      P10(StringFormat("starts in %dh %02dm", mm / 60, mm % 60), pt);
+   }
+   else
+   {
+      P10(StringFormat("micro trend (60s vs 300s)   %s", upT ? "UP" : "DOWN"), upT ? pg : pr);
+      P10(StringFormat("15s EMA (gold line)  %s", DoubleToString(e15, _Digits)), pgold);
+      P10(StringFormat("price %s  %s line by %.2f", DoubleToString(bid, _Digits), bid < e15 ? "under" : "over", MathAbs(bid - e15)), dip ? py : pt);
+      P10(StringFormat("ticks last 10s  %+.2f  (needs %s%.2f)", imb, upT ? "+" : "-", Imb10), tick ? py : pt);
+      P10(StringFormat("volatility  %.2fx  (needs %.1f-%.1f)", reg, Reg10Min, Reg10Max), regOk ? pt : pr);
+      if(!regOk) P10(StringFormat("PAUSED - market too %s", reg <= Reg10Min ? "quiet" : "wild"), pr);
+      else if(dip && tick) P10(StringFormat(">>> %s SIGNAL NOW", upT ? "BUY" : "SELL"), py);
+      else if(upT) P10(StringFormat("BUY when price < %s + ticks up", DoubleToString(e15, _Digits)), pg);
+      else P10(StringFormat("SELL when price > %s + ticks down", DoubleToString(e15, _Digits)), pr);
+      P10(StringFormat("stop %.2f  target %.2f  (2x ATR %.2f)", sl, sl, atr), pt);
+   }
    if(!hours)
    {
       int mins = (d.hour < Start10Hour ? (Start10Hour - d.hour) * 60 : (24 - d.hour + Start10Hour) * 60) - d.min;
@@ -544,6 +570,11 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
             else    AddLine(L, C, StringFormat("BROKE %s - no setup this candle", m5[c5].high > ph ? "ABOVE" : "BELOW"), rd);
          }
          AddLine(L, C, StringFormat("candle closes in %ds", left5), tx);
+      }
+      if(Show10)
+      {
+         AddLine(L, C, " ", tx);
+         for(int q = 0; q < ArraySize(g_p10); q++) AddLine(L, C, g_p10[q], g_c10[q]);
       }
       if(Show11)
       {
