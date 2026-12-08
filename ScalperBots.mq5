@@ -23,13 +23,17 @@
 //|     50-61.8% zone, then a candle closing back with the trend     |
 //|     purple zone = where it is looking, red line = stop,          |
 //|     green line = target (-27.2%), purple/pink arrow = BUY/SELL   |
-//|  Times are MT5 server time (Exness server = UTC).                 |
+//|  Bottom-left: DAILY PROFIT table per bot (Pakistan days) + today. |
+//|  Dotted green/red lines = closed trades, "#7 +$1.10" at the exit. |
+//|  StreamSafe = true hides balance/equity (for live streams).       |
+//|  All times shown are Pakistan time (LogTzHours = 5). The chart    |
+//|  time axis itself is MT5 server time (UTC) - MT5 cannot change it.|
 //|                                                                  |
 //| Display only - it never trades. The bots trade at the NEXT        |
 //| candle after an arrow, if their risk checks allow it.             |
 //+------------------------------------------------------------------+
 #property copyright "Scalper bots"
-#property version   "3.72"
+#property version   "3.80"
 #property indicator_chart_window
 #property indicator_buffers 8
 #property indicator_plots   8
@@ -108,6 +112,13 @@ input int    AtrLabelSize  = 7;       // font size
 input bool   ShowTargets   = true;    // top-right panel: ATR + exact prices each bot needs, and #7 trigger lines on M1
 input bool   KeepCandlesClear = true; // move the newest candle left so the right panel never covers candles
 input bool   TopLeftDetails = false;  // false = top-left text shows only the title, ">>>" signals and bot status lines
+input group "Daily profit log (bottom-left) and trade marks"
+input bool   ShowDailyLog  = true;    // table: profit per bot per day, today on top
+input int    LogDays       = 7;       // how many days the table shows
+input int    LogTzHours    = 5;       // day boundary: 5 = Pakistan time (server = UTC)
+input int    LogFontSize   = 10;      // table font size (raise it for a live stream)
+input bool   ShowTradeMarks = true;   // closed trades on the chart: dotted entry->exit line + "#7 +$1.10"
+input bool   StreamSafe    = false;   // for YouTube/live: hide balance and equity (profit is still shown)
 
 double b7B[], b7S[], b8B[], b8S[], b8H[], b8L[], b11B[], b11S[];
 
@@ -163,7 +174,7 @@ int OnInit()
    return INIT_SUCCEEDED;
 }
 
-void OnDeinit(const int reason) { EventKillTimer(); Comment(""); ObjectsDeleteAll(0, ATR_PFX); ObjectsDeleteAll(0, "SB8live"); ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); ObjectsDeleteAll(0, "SB11_"); ObjectsDeleteAll(0, "SB10_"); }
+void OnDeinit(const int reason) { EventKillTimer(); Comment(""); ObjectsDeleteAll(0, "SBlog_"); ObjectsDeleteAll(0, ATR_PFX); ObjectsDeleteAll(0, "SB8live"); ObjectsDeleteAll(0, "SBpanel_"); ObjectsDeleteAll(0, "SB7line_"); ObjectsDeleteAll(0, "SB11_"); ObjectsDeleteAll(0, "SB10_"); }
 
 // ---- #8 live: box = previous 5-min candle's high-low, drawn over the forming 5-min candle ----
 // blue box = still inside (could become an inside bar), red box = already broke out (not an inside bar this time)
@@ -259,7 +270,7 @@ void FitShift(int panelPx)
    ChartSetInteger(0, CHART_SHIFT, true);
    if(MathAbs(ChartGetDouble(0, CHART_SHIFT_SIZE) - pct) >= 1) ChartSetDouble(0, CHART_SHIFT_SIZE, pct);
 }
-void OnTimer() { Comment(TopText(g_panel) + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : "")); }
+void OnTimer() { DailyLog(); Comment(TopText(g_panel) + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : "")); }
 string g_s11 = ""; string g_p11[]; color g_c11[];
 
 string BotStatus(string name, long magic)
@@ -269,8 +280,40 @@ string BotStatus(string name, long magic)
    if(h == INVALID_HANDLE) return "\n" + name + " bot: no status yet (is it running on this PC?)";
    string s = FileReadString(h);
    FileClose(h);
-   return "\n" + name + " bot live: " + s;
+   return "\n" + name + " bot live: " + PkTimes(s);
 }
+
+// ---- everything shown in Pakistan time (server = UTC, PKT = UTC + LogTzHours) ----
+bool IsClock(string s, int at) { return StringLen(s) >= at + 5 && StringGetCharacter(s, at + 2) == ':'
+                                        && StringGetCharacter(s, at) >= '0' && StringGetCharacter(s, at) <= '9'
+                                        && StringGetCharacter(s, at + 4) >= '0' && StringGetCharacter(s, at + 4) <= '9'; }
+string Clock(int sec, bool withSec)
+{
+   sec = ((sec % 86400) + 86400) % 86400;
+   return withSec ? StringFormat("%02d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60) : StringFormat("%02d:%02d", sec / 3600, (sec / 60) % 60);
+}
+// the bots write "HH:MM:SS | ..." in this PC's clock and "checked HH:MM" in server time (UTC): turn both into PKT
+string PkTimes(string s)
+{
+   if(IsClock(s, 0) && StringLen(s) >= 8 && StringGetCharacter(s, 5) == ':')
+   {
+      int t = (int)StringToInteger(StringSubstr(s, 0, 2)) * 3600 + (int)StringToInteger(StringSubstr(s, 3, 2)) * 60 + (int)StringToInteger(StringSubstr(s, 6, 2));
+      s = Clock(t + TimeGMTOffset() + LogTzHours * 3600, true) + StringSubstr(s, 8);   // PC local -> UTC -> PKT
+   }
+   int p = StringFind(s, "checked ");
+   if(p >= 0 && IsClock(s, p + 8))
+   {
+      int t = (int)StringToInteger(StringSubstr(s, p + 8, 2)) * 3600 + (int)StringToInteger(StringSubstr(s, p + 11, 2)) * 60;
+      s = StringSubstr(s, 0, p + 8) + Clock(t + LogTzHours * 3600, false) + StringSubstr(s, p + 13);
+   }
+   return s;
+}
+string PkHour(int utcHour)
+{
+   int h = ((utcHour + LogTzHours) % 24 + 24) % 24, h12 = h % 12 == 0 ? 12 : h % 12;
+   return IntegerToString(h12) + (h < 12 ? " AM" : " PM");
+}
+string PkRange(int a, int b) { return PkHour(a) + " - " + PkHour(b) + " PKT"; }
 
 // ======================= #10 micro-pullback, live (same rules as micro_scalp.py) =======================
 string g_p10[]; color g_c10[];
@@ -319,8 +362,8 @@ string Live10(datetime now)
    Trades10(now);
    ArrayResize(g_p10, 0); ArrayResize(g_c10, 0);
    color ph = C'209,212,220', pt = C'150,154,166', pg = C'0,230,118', pr = C'255,82,82', py = C'255,214,0', pgold = C'255,193,7';
-   P10(StringFormat("#10 MICRO-PULLBACK  (1-sec ticks, %02d-%02d UTC)", Start10Hour, End10Hour), ph);
-   string hd = StringFormat("#10 MICRO (%02d-%02d UTC = %d-%d pm Pakistan): ", Start10Hour, End10Hour, Start10Hour + 5 - 12, End10Hour + 5 - 12);
+   P10("#10 MICRO-PULLBACK  (1-sec ticks, " + PkRange(Start10Hour, End10Hour) + ")", ph);
+   string hd = "#10 MICRO (" + PkRange(Start10Hour, End10Hour) + "): ";
    if(!Weekday(now)) { ObjectsDeleteAll(0, "SB10_l"); P10("weekend - off", pt); return hd + "weekend - off"; }
    MqlDateTime d; TimeToStruct(now, d);
    bool hours = d.hour >= Start10Hour && d.hour < End10Hour;
@@ -378,7 +421,7 @@ string Live10(datetime now)
    if(!hours)
    {
       int mm = (d.hour < Start10Hour ? (Start10Hour - d.hour) * 60 : (24 - d.hour + Start10Hour) * 60) - d.min;
-      P10(StringFormat("closed - trades %02d:00-%02d:00 UTC", Start10Hour, End10Hour), pt);
+      P10("closed - trades " + PkRange(Start10Hour, End10Hour), pt);
       P10(StringFormat("starts in %dh %02dm", mm / 60, mm % 60), pt);
    }
    else
@@ -498,8 +541,8 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
       MqlDateTime d; TimeToStruct(now, d);
       int mins = ((Start7Hour - d.hour + 24) % 24) * 60 - d.min;
       s7 = Weekday(now) && d.hour < Start7Hour
-           ? StringFormat("#7 FADE: closed - opens %02d:00 UTC (in %dh %02dm)", Start7Hour, mins / 60, mins % 60)
-           : StringFormat("#7 FADE: closed - trades %02d:00-%02d:00 UTC Mon-Fri", Start7Hour, End7Hour);
+           ? StringFormat("#7 FADE: closed - opens %s PKT (in %dh %02dm)", PkHour(Start7Hour), mins / 60, mins % 60)
+           : "#7 FADE: closed - trades " + PkRange(Start7Hour, End7Hour) + " Mon-Fri";
    }
    else
    {
@@ -535,7 +578,7 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    string s8live = "";
    if(Show8 && Show8Live && Weekday(now)) s8live = "\n" + Live8(m5[c5 - 1], m5[c5], now);
    else ObjectsDeleteAll(0, "SB8live");
-   g_panel = "ScalperBots | gold bots #7 #8 #10 #11   (server time " + TimeToString(now, TIME_MINUTES) + " UTC)\n" + s7 + "\n" + s8 + s8live + (Show10 ? "\n" + Live10(now) : "") + (Show11 ? "\n" + g_s11 : "")
+   g_panel = "ScalperBots | gold bots #7 #8 #10 #11   (Pakistan time " + TimeToString(now + LogTzHours * 3600, TIME_MINUTES) + ")\n" + s7 + "\n" + s8 + s8live + (Show10 ? "\n" + Live10(now) : "") + (Show11 ? "\n" + g_s11 : "")
            + "\narrows: green/red = #7 BUY/SELL,  blue/orange = #8 BUY/SELL,  purple/pink = #11 BUY/SELL (bot trades the next candle),  gold arrows = #10 trades, gold line = #10 dip line (15s EMA)";
    Comment(TopText(g_panel) + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : ""));
    if(ShowAtrLabels) DrawAtrLabels(rates_total, time, open, high, low, close);
@@ -554,13 +597,16 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
       double bal = AccountInfoDouble(ACCOUNT_BALANCE) * k, eq = AccountInfoDouble(ACCOUNT_EQUITY) * k;
       double closedToday = TodayClosed() * k, today = closedToday + (eq - bal);
       AddLine(L, C, "ACCOUNT  (USDT)", hd);
-      AddLine(L, C, StringFormat("balance   %10.2f", bal), tx);
-      AddLine(L, C, StringFormat("equity    %10.2f", eq), tx);
-      AddLine(L, C, StringFormat("today     %+10.2f", today), today > 0 ? gr : (today < 0 ? rd : tx));
+      if(!StreamSafe)
+      {
+         AddLine(L, C, StringFormat("balance   %10.2f", bal), tx);
+         AddLine(L, C, StringFormat("equity    %10.2f", eq), tx);
+      }
+      AddLine(L, C, StringFormat("today%s %+10.2f", LogTzHours == 5 ? " PKT" : "    ", today), today > 0 ? gr : (today < 0 ? rd : tx));
       if(MathAbs(eq - bal) > 0.004) AddLine(L, C, StringFormat("  open trades %+8.2f", eq - bal), eq > bal ? gr : rd);
       AddLine(L, C, " ", tx);
       AddLine(L, C, "#7 FADE  (1-min candle)", hd);
-      if(!on7) AddLine(L, C, StringFormat("closed - trades %02d:00-%02d:00 UTC", Start7Hour, End7Hour), tx);
+      if(!on7) AddLine(L, C, "closed - trades " + PkRange(Start7Hour, End7Hour), tx);
       else
       {
          AddLine(L, C, StringFormat("ATR (last candle)    %8.2f", atr1), tx);
@@ -615,7 +661,9 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
 // closed P/L of the whole account since 00:00 server time (profit + commission + swap), in account currency
 double TodayClosed()
 {
-   datetime now = TimeCurrent(), day = now - (now % 86400);
+   // same day as the bottom-left table: starts at 00:00 Pakistan time (LogTzHours), not 00:00 UTC
+   int tz = LogTzHours * 3600;
+   datetime now = TimeCurrent(), day = (datetime)((((long)now + tz) / 86400) * 86400 - tz);
    if(!HistorySelect(day, now + 60)) return 0;
    double sum = 0;
    for(int i = HistoryDealsTotal() - 1; i >= 0; i--)
@@ -832,4 +880,231 @@ void Fib11(const MqlRates &r[], int n, const double &a[], int rates_total, int f
       }
       P11(StringFormat("stop %s  target %s", DoubleToString(sl, _Digits), DoubleToString(tp, _Digits)), tx);
    }
+}
+
+// ======================= daily profit log + trade marks (from the account's deal history) =======================
+// Reads only closed deals of the last LogDays days (HistorySelect) - never tick history.
+// A trade counts for the bot that OPENED it (a trade closed by hand keeps its bot), on the day it CLOSED.
+struct PosRec { ulong id; long magic; double net, pin, pout, vol; datetime t0, t1; bool buy, hasIn, hasOut; string sym; };
+PosRec g_pos[];
+
+int FindPos(ulong id)
+{
+   for(int i = ArraySize(g_pos) - 1; i >= 0; i--) if(g_pos[i].id == id) return i;
+   int n = ArraySize(g_pos); ArrayResize(g_pos, n + 1);
+   g_pos[n].id = id; g_pos[n].magic = 0; g_pos[n].net = 0; g_pos[n].pin = 0; g_pos[n].pout = 0; g_pos[n].vol = 0;
+   g_pos[n].t0 = 0; g_pos[n].t1 = 0; g_pos[n].buy = true; g_pos[n].hasIn = false; g_pos[n].hasOut = false; g_pos[n].sym = "";
+   return n;
+}
+
+string BotName(long mg)
+{
+   if(mg == Magic7) return "#7";
+   if(mg == Magic8) return "#8";
+   if(mg == Magic10) return "#10";
+   if(mg == Magic11) return "#11";
+   return mg == 0 ? "hand" : "other";
+}
+int BotCol(long mg) { return mg == Magic7 ? 0 : mg == Magic8 ? 1 : mg == Magic10 ? 2 : mg == Magic11 ? 3 : 4; }
+string Money(double v) { return StringFormat("%s$%.2f", v < 0 ? "-" : "+", MathAbs(v)); }
+string PadL(string s, int w) { while(StringLen(s) < w) s = " " + s; return s; }
+color PnlColor(double v) { return v > 0 ? C'0,230,118' : v < 0 ? C'255,82,82' : C'150,154,166'; }
+
+// one text cell; y = pixels up from the bottom of the chart
+void LogCell(int row, int col, int x, int y, string txt, color c, int size)
+{
+   string o = "SBlog_c" + IntegerToString(row) + "_" + IntegerToString(col);
+   if(ObjectFind(0, o) < 0)
+   {
+      ObjectCreate(0, o, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, o, OBJPROP_CORNER, CORNER_LEFT_LOWER);
+      ObjectSetInteger(0, o, OBJPROP_ANCHOR, ANCHOR_LEFT_LOWER);
+      ObjectSetString(0, o, OBJPROP_FONT, "Consolas");
+      ObjectSetInteger(0, o, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, o, OBJPROP_HIDDEN, true);
+   }
+   ObjectSetInteger(0, o, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, o, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, o, OBJPROP_FONTSIZE, size);
+   ObjectSetString(0, o, OBJPROP_TEXT, txt == "" ? " " : txt);
+   ObjectSetInteger(0, o, OBJPROP_COLOR, c);
+}
+// a full-width line of text in column 0; clears the other columns of that row
+void LogLine(int row, int x, int y, string txt, color c, int size)
+{
+   LogCell(row, 0, x, y, txt, c, size);
+   for(int k = 1; k < 7; k++) ObjectDelete(0, "SBlog_c" + IntegerToString(row) + "_" + IntegerToString(k));
+}
+
+void DailyLog()
+{
+   if(!ShowDailyLog) ObjectsDeleteAll(0, "SBlog_c");
+   if(!ShowTradeMarks) ObjectsDeleteAll(0, "SBlog_m");
+   if(!ShowDailyLog && !ShowTradeMarks) return;
+   static uint lastMs = 0;
+   if(lastMs != 0 && GetTickCount() - lastMs < 10000) return;      // every 10 s is plenty
+   lastMs = GetTickCount();
+
+   datetime now = TimeCurrent();
+   int tz = LogTzHours * 3600, days = MathMax(1, MathMin(31, LogDays));
+   datetime today0 = (datetime)((((long)now + tz) / 86400) * 86400 - tz);   // start of today (local day) in server time
+   datetime from = today0 - (days - 1) * 86400;
+   if(!HistorySelect(from - 3 * 86400, now + 3600)) return;
+
+   ArrayResize(g_pos, 0);
+   int total = HistoryDealsTotal();
+   for(int i = 0; i < total; i++)
+   {
+      ulong t = HistoryDealGetTicket(i);
+      long type = HistoryDealGetInteger(t, DEAL_TYPE);
+      if(type != DEAL_TYPE_BUY && type != DEAL_TYPE_SELL) continue;       // skip deposits, cashback
+      int k = FindPos((ulong)HistoryDealGetInteger(t, DEAL_POSITION_ID));
+      long e = HistoryDealGetInteger(t, DEAL_ENTRY);
+      g_pos[k].net += HistoryDealGetDouble(t, DEAL_PROFIT) + HistoryDealGetDouble(t, DEAL_COMMISSION)
+                    + HistoryDealGetDouble(t, DEAL_SWAP) + HistoryDealGetDouble(t, DEAL_FEE);
+      if(e == DEAL_ENTRY_IN)
+      {
+         g_pos[k].hasIn = true; g_pos[k].magic = HistoryDealGetInteger(t, DEAL_MAGIC);
+         g_pos[k].t0 = (datetime)HistoryDealGetInteger(t, DEAL_TIME); g_pos[k].pin = HistoryDealGetDouble(t, DEAL_PRICE);
+         g_pos[k].vol = HistoryDealGetDouble(t, DEAL_VOLUME); g_pos[k].buy = type == DEAL_TYPE_BUY;
+         g_pos[k].sym = HistoryDealGetString(t, DEAL_SYMBOL);
+      }
+      else if(e == DEAL_ENTRY_OUT || e == DEAL_ENTRY_OUT_BY)
+      {
+         g_pos[k].hasOut = true; g_pos[k].t1 = (datetime)HistoryDealGetInteger(t, DEAL_TIME);
+         g_pos[k].pout = HistoryDealGetDouble(t, DEAL_PRICE);
+      }
+   }
+
+   string cur = AccountInfoString(ACCOUNT_CURRENCY);
+   double kx = (cur == "USD") ? 1.0 : (StringFind(cur, "US") == 0 ? 0.01 : 1.0);   // USC cents -> $
+   double net[31][5], tnet[5];
+   int cnt[31][5], won[31][5], tcnt[5], twon[5];
+   ArrayInitialize(net, 0); ArrayInitialize(tnet, 0); ArrayInitialize(cnt, 0); ArrayInitialize(won, 0);
+   ArrayInitialize(tcnt, 0); ArrayInitialize(twon, 0);
+   color tx = C'150,154,166', hd = C'209,212,220', yl = C'255,214,0';
+
+   for(int i = 0; i < ArraySize(g_pos); i++)
+   {
+      if(!g_pos[i].hasIn || !g_pos[i].hasOut || g_pos[i].t1 < from) continue;
+      int d = (int)((g_pos[i].t1 - from) / 86400), c = BotCol(g_pos[i].magic);
+      if(d < 0 || d >= days) continue;
+      double v = g_pos[i].net * kx;
+      net[d][c] += v; cnt[d][c]++; if(v > 0) won[d][c]++;
+      tnet[c] += v; tcnt[c]++; if(v > 0) twon[c]++;
+      // ---- trade mark on the chart: dotted entry -> exit line, "#7 +$1.10" at the exit ----
+      if(ShowTradeMarks && g_pos[i].sym == _Symbol)
+      {
+         string o = "SBlog_m" + IntegerToString((long)g_pos[i].id);
+         color mc = v >= 0 ? C'0,230,118' : C'255,82,82';
+         if(ObjectFind(0, o) < 0)
+         {
+            ObjectCreate(0, o, OBJ_TREND, 0, g_pos[i].t0, g_pos[i].pin, g_pos[i].t1, g_pos[i].pout);
+            ObjectSetInteger(0, o, OBJPROP_STYLE, STYLE_DOT); ObjectSetInteger(0, o, OBJPROP_RAY_RIGHT, false);
+            ObjectSetInteger(0, o, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, o, OBJPROP_HIDDEN, true);
+            ObjectSetInteger(0, o, OBJPROP_COLOR, mc);
+            ObjectSetString(0, o, OBJPROP_TOOLTIP, StringFormat("%s %s %.2f lots  %s -> %s  %s", BotName(g_pos[i].magic),
+                            g_pos[i].buy ? "BUY" : "SELL", g_pos[i].vol, DoubleToString(g_pos[i].pin, _Digits),
+                            DoubleToString(g_pos[i].pout, _Digits), Money(v)));
+            string lb = o + "t";
+            ObjectCreate(0, lb, OBJ_TEXT, 0, g_pos[i].t1, g_pos[i].pout);
+            ObjectSetInteger(0, lb, OBJPROP_ANCHOR, v >= 0 ? ANCHOR_LEFT_LOWER : ANCHOR_LEFT_UPPER);
+            ObjectSetInteger(0, lb, OBJPROP_FONTSIZE, 8); ObjectSetString(0, lb, OBJPROP_FONT, "Arial");
+            ObjectSetInteger(0, lb, OBJPROP_SELECTABLE, false); ObjectSetInteger(0, lb, OBJPROP_HIDDEN, true);
+            ObjectSetInteger(0, lb, OBJPROP_COLOR, mc);
+            ObjectSetString(0, lb, OBJPROP_TEXT, " " + BotName(g_pos[i].magic) + " " + Money(v));
+         }
+      }
+   }
+   if(!ShowDailyLog) { ChartRedraw(); return; }
+
+   // ---- the table (bottom-left), built from the bottom row up ----
+   int fs = LogFontSize, big = LogFontSize + 3;
+   TextSetFont("Consolas", -fs * 10);
+   uint cw, ch; TextGetSize("0000000000", cw, ch);
+   double charW = cw / 10.0;
+   int lineH = (int)(ch * 1.35) + 2, x0 = 14;
+   int widths[7] = {11, 10, 10, 10, 10, 11, 8};   // day | #7 | #8 | #10 | #11 | all bots | won
+   int colX[8]; colX[0] = x0;
+   for(int c = 1; c < 8; c++) colX[c] = colX[c - 1] + (int)(widths[c - 1] * charW);
+   string tzName = LogTzHours == 5 ? "Pakistan time" : (LogTzHours == 0 ? "UTC" : StringFormat("UTC%+d", LogTzHours));
+   string dn[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+   string mn[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+   int y = 12, row = 0;
+   double allNet = 0; int allCnt = 0, allWon = 0;
+   for(int c = 0; c < 5; c++) { allNet += tnet[c]; allCnt += tcnt[c]; allWon += twon[c]; }
+   if(tcnt[4] > 0)
+   {
+      LogLine(row, x0, y, StringFormat("all bots incl. %d trade(s) from other magic numbers: %s", tcnt[4], Money(tnet[4])), tx, fs - 1);
+      y += lineH; row++;
+   }
+   // win % per bot over the period
+   LogCell(row, 0, colX[0], y, "win %", tx, fs);
+   for(int c = 0; c < 4; c++)
+      LogCell(row, c + 1, colX[c + 1], y, PadL(tcnt[c] ? StringFormat("%d%%", (int)MathRound(100.0 * twon[c] / tcnt[c])) : "-", widths[c + 1] - 1), tx, fs);
+   LogCell(row, 5, colX[5], y, PadL(allCnt ? StringFormat("%d%%", (int)MathRound(100.0 * allWon / allCnt)) : "-", widths[5] - 1), tx, fs);
+   LogCell(row, 6, colX[6], y, "", tx, fs);
+   y += lineH; row++;
+   // period totals
+   LogCell(row, 0, colX[0], y, StringFormat("%d days", days), hd, fs);
+   for(int c = 0; c < 4; c++)
+      LogCell(row, c + 1, colX[c + 1], y, PadL(tcnt[c] ? Money(tnet[c]) : "-", widths[c + 1] - 1), PnlColor(tnet[c]), fs);
+   LogCell(row, 5, colX[5], y, PadL(Money(allNet), widths[5] - 1), PnlColor(allNet), fs);
+   LogCell(row, 6, colX[6], y, PadL(StringFormat("%d/%d", allWon, allCnt), widths[6] - 1), tx, fs);
+   y += lineH + 4; row++;
+   // one row per day: oldest at the bottom, today on top
+   int greenDays = 0, tradedDays = 0;
+   for(int d = 0; d < days; d++)
+   {
+      double dayNet = 0; int dayCnt = 0, dayWon = 0;
+      for(int c = 0; c < 5; c++) { dayNet += net[d][c]; dayCnt += cnt[d][c]; dayWon += won[d][c]; }
+      if(dayCnt) { tradedDays++; if(dayNet > 0) greenDays++; }
+      MqlDateTime md; TimeToStruct(from + d * 86400 + tz, md);
+      LogCell(row, 0, colX[0], y, StringFormat("%s %02d %s", dn[md.day_of_week], md.day, mn[md.mon - 1]), d == days - 1 ? yl : tx, fs);
+      for(int c = 0; c < 4; c++)
+         LogCell(row, c + 1, colX[c + 1], y, PadL(cnt[d][c] ? Money(net[d][c]) : "-", widths[c + 1] - 1), PnlColor(net[d][c]), fs);
+      LogCell(row, 5, colX[5], y, PadL(dayCnt ? Money(dayNet) : "-", widths[5] - 1), PnlColor(dayNet), fs);
+      LogCell(row, 6, colX[6], y, PadL(dayCnt ? StringFormat("%d/%d", dayWon, dayCnt) : "-", widths[6] - 1), tx, fs);
+      y += lineH; row++;
+   }
+   // column headings
+   string heads[7] = {"day", "#7 fade", "#8 burst", "#10 micro", "#11 fib", "all bots", "won"};
+   for(int c = 0; c < 7; c++) LogCell(row, c, colX[c], y, c == 0 ? heads[c] : PadL(heads[c], widths[c] - 1), hd, fs);
+   y += lineH + 6; row++;
+   // big TODAY line
+   double tNet = 0; int tCnt = 0, tWon = 0;
+   for(int c = 0; c < 5; c++) { tNet += net[days - 1][c]; tCnt += cnt[days - 1][c]; tWon += won[days - 1][c]; }
+   double open = (AccountInfoDouble(ACCOUNT_EQUITY) - AccountInfoDouble(ACCOUNT_BALANCE)) * kx;
+   string todayTxt = StringFormat("TODAY %s  (%d trades, %d won)", Money(tNet), tCnt, tWon)
+                     + (MathAbs(open) > 0.004 ? "  open " + Money(open) : "");
+   LogLine(row, x0, y, todayTxt, tNet > 0 ? C'0,230,118' : tNet < 0 ? C'255,82,82' : hd, big);
+   y += (int)(lineH * 1.4); row++;
+   LogLine(row, x0, y, StringFormat("DAILY PROFIT - gold bots (%s)   green days %d of %d", tzName, greenDays, tradedDays), hd, fs);
+   y += lineH; row++;
+   // remove rows left over from a longer table
+   for(int r = row; ObjectFind(0, "SBlog_c" + IntegerToString(r) + "_0") >= 0; r++) ObjectsDeleteAll(0, "SBlog_c" + IntegerToString(r) + "_");
+
+   // dark box behind the table so it reads well on video (created once, before the text, so it sits underneath)
+   string bx = "SBlog_box";
+   if(ObjectFind(0, bx) < 0)
+   {
+      ObjectCreate(0, bx, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, bx, OBJPROP_CORNER, CORNER_LEFT_LOWER);
+      ObjectSetInteger(0, bx, OBJPROP_BGCOLOR, C'13,16,24');
+      ObjectSetInteger(0, bx, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, bx, OBJPROP_COLOR, C'42,46,57');
+      ObjectSetInteger(0, bx, OBJPROP_BACK, false);
+      ObjectSetInteger(0, bx, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, bx, OBJPROP_HIDDEN, true);
+      ObjectsDeleteAll(0, "SBlog_c");            // re-create the text after the box so it is drawn on top
+      lastMs = 0;
+   }
+   TextSetFont("Consolas", -big * 10);
+   uint tw, th; TextGetSize(todayTxt, tw, th);
+   ObjectSetInteger(0, bx, OBJPROP_XDISTANCE, 4);
+   ObjectSetInteger(0, bx, OBJPROP_YDISTANCE, y + 2);
+   ObjectSetInteger(0, bx, OBJPROP_XSIZE, (int)MathMax(colX[7] - x0 + 20, tw + 30));
+   ObjectSetInteger(0, bx, OBJPROP_YSIZE, y - 2);
+   ChartRedraw();
 }
