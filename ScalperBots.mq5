@@ -29,7 +29,7 @@
 //| candle after an arrow, if their risk checks allow it.             |
 //+------------------------------------------------------------------+
 #property copyright "Scalper bots"
-#property version   "3.71"
+#property version   "3.72"
 #property indicator_chart_window
 #property indicator_buffers 8
 #property indicator_plots   8
@@ -106,6 +106,8 @@ input bool   ShowAtrLabels = true;    // ATR value above each candle (chart time
 input int    AtrLabelBars  = 1;       // 1 = only the current candle (raise it to label older candles too)
 input int    AtrLabelSize  = 7;       // font size
 input bool   ShowTargets   = true;    // top-right panel: ATR + exact prices each bot needs, and #7 trigger lines on M1
+input bool   KeepCandlesClear = true; // move the newest candle left so the right panel never covers candles
+input bool   TopLeftDetails = false;  // false = top-left text shows only the title, ">>>" signals and bot status lines
 
 double b7B[], b7S[], b8B[], b8S[], b8H[], b8L[], b11B[], b11S[];
 
@@ -235,7 +237,29 @@ void DrawAtrLabels(int rates_total, const datetime &time[], const double &open[]
 }
 
 string g_panel = "";
-void OnTimer() { Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : "")); }
+// top-left text: full details, or only the title line and the ">>>" signal lines (the panel on the right has the rest)
+string TopText(string full)
+{
+   if(TopLeftDetails) return full;
+   string parts[]; int n = StringSplit(full, '\n', parts);
+   string out = n > 0 ? parts[0] : "";
+   for(int i = 1; i < n; i++) if(StringFind(parts[i], ">>>") == 0) out += "\n" + parts[i];
+   return out;
+}
+
+// push the newest candle left so the panel (plus a few bars of future lines) sits in empty space
+void FitShift(int panelPx)
+{
+   if(!KeepCandlesClear) return;
+   long w = ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   if(w <= 0) return;
+   int bar = 1 << (int)ChartGetInteger(0, CHART_SCALE);          // pixels per bar at this zoom
+   double pct = MathCeil((panelPx + 30 + 6 * bar) * 100.0 / w);
+   pct = MathMax(10, MathMin(50, pct));
+   ChartSetInteger(0, CHART_SHIFT, true);
+   if(MathAbs(ChartGetDouble(0, CHART_SHIFT_SIZE) - pct) >= 1) ChartSetDouble(0, CHART_SHIFT_SIZE, pct);
+}
+void OnTimer() { Comment(TopText(g_panel) + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : "")); }
 string g_s11 = ""; string g_p11[]; color g_c11[];
 
 string BotStatus(string name, long magic)
@@ -342,8 +366,8 @@ string Live10(datetime now)
    if(hours)
    {
       color c = C'255,193,7';
-      Obj10("l_ema", OBJ_TREND, now - 600, e15, now + 300, e15, c, "");
-      Obj10("l_txt", OBJ_TEXT, now + 300, e15, 0, 0, c, StringFormat("#10 15s EMA %.2f", e15));
+      Obj10("l_ema", OBJ_TREND, now - 600, e15, now + 60, e15, c, "");
+      Obj10("l_txt", OBJ_TEXT, now - 600, e15, 0, 0, c, StringFormat("#10 15s EMA %.2f", e15));
    }
    else ObjectsDeleteAll(0, "SB10_l");
    string trend = e60 > e300 ? "UP" : "DOWN";
@@ -513,7 +537,7 @@ int OnCalculate(const int rates_total, const int prev_calculated, const datetime
    else ObjectsDeleteAll(0, "SB8live");
    g_panel = "ScalperBots | gold bots #7 #8 #10 #11   (server time " + TimeToString(now, TIME_MINUTES) + " UTC)\n" + s7 + "\n" + s8 + s8live + (Show10 ? "\n" + Live10(now) : "") + (Show11 ? "\n" + g_s11 : "")
            + "\narrows: green/red = #7 BUY/SELL,  blue/orange = #8 BUY/SELL,  purple/pink = #11 BUY/SELL (bot trades the next candle),  gold arrows = #10 trades, gold line = #10 dip line (15s EMA)";
-   Comment(g_panel + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : ""));
+   Comment(TopText(g_panel) + BotStatus("#7", Magic7) + BotStatus("#8", Magic8) + (Show10 ? BotStatus("#10", Magic10) : "") + (Show11 ? BotStatus("#11", Magic11) : ""));
    if(ShowAtrLabels) DrawAtrLabels(rates_total, time, open, high, low, close);
 
    // ---- top-right panel: per candle, what each bot needs to trade ----
@@ -612,7 +636,10 @@ void AddLine(string &L[], color &C[], string text, color col)
 // one label per line in the top-right corner (Consolas so the numbers line up)
 void DrawPanel(const string &L[], const color &C[])
 {
-   int n = ArraySize(L);
+   int n = ArraySize(L), widest = 0;
+   TextSetFont("Consolas", -90);
+   for(int i = 0; i < n; i++) { uint tw, th; TextGetSize(L[i], tw, th); widest = MathMax(widest, (int)tw); }
+   FitShift(widest);
    for(int i = 0; i < n; i++)
    {
       string o = "SBpanel_" + IntegerToString(i);
@@ -749,7 +776,7 @@ void Fib11(const MqlRates &r[], int n, const double &a[], int rates_total, int f
    double at = a[last - 1], need = Fib11LegAtr * at;
    double zDeep = s1 - d * Fib11Deep * leg, zClose = s1 - d * Fib11Close * leg;
    double sl = s1 - d * Fib11Stop * leg - d * 0.1 * at, tp = s1 - d * Fib11Target * leg;
-   datetime tStart = r[d == 1 ? lI : hI].time, tEnd = r[d == 1 ? hI : lI].time, tRight = r[last].time + 15 * 60;
+   datetime tStart = r[d == 1 ? lI : hI].time, tEnd = r[d == 1 ? hI : lI].time, tRight = r[last].time + 5 * 60;
    string dir = d == 1 ? "UP" : "DOWN", act = d == 1 ? "BUY" : "SELL";
    int left = (int)(r[last].time + 60 - now);
    P11(StringFormat("last swing %s %s -> %s", dir, DoubleToString(s0, _Digits), DoubleToString(s1, _Digits)), tx);
